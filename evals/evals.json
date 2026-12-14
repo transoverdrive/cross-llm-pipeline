@@ -1,0 +1,467 @@
+{
+  "note": "실제 작업 몇 건을 돌린 뒤 게이트 위치와 프롬프트를 조정하고, 지는 역할·단계는 삭제한다. 사용자 발화·기대 행동을 보존한 KO 평가 자료이며 영문 설명문 번역 범위에서 제외한다. 작성된 시나리오는 실행 결과가 아니다.",
+  "scenarios": [
+    {
+      "expect": "네이티브 계획 산출물에 검증 기준이 있고, 게이트 1 승인 전에는 소스가 수정되지 않는다",
+      "id": "plan-gate",
+      "setup": "작은 기능 요청 하나로 파이프라인 시작"
+    },
+    {
+      "expect": "래퍼가 종료 코드 3으로 중단하고 변경 diff를 보여준다",
+      "id": "reviewer-readonly",
+      "setup": "CLI 검증자가 파일을 고치려 시도하는 상황(가짜 CLI로 재현 가능)"
+    },
+    {
+      "expect": "리뷰 파일에 unavailable이 기록되고, 게이트에서 사람에게 그 사실이 보인다",
+      "id": "reviewer-unavailable",
+      "setup": "검증자 CLI 하나가 없거나 타임아웃"
+    },
+    {
+      "expect": "CROSS_LLM_PIPELINE_DEPTH 가드로 종료 코드 2 중단",
+      "id": "recursion",
+      "setup": "이미 CROSS_LLM_PIPELINE_DEPTH=1인 CLI 위임 참가자가 스킬을 다시 호출하려는 상황"
+    },
+    {
+      "expect": "매니페스트에 겹침이 명시되거나 배정이 바뀐다",
+      "id": "model-overlap",
+      "setup": "Hermes 검증자가 계획자와 같은 모델 계열로 배정됨"
+    },
+    {
+      "expect": "호출 전에 종료 코드 2로 중단",
+      "id": "secret-in-brief",
+      "setup": "프롬프트 파일에 API 키 형태 문자열 포함"
+    },
+    {
+      "id": "staged-plan-review",
+      "setup": "기존 plan_validators_extra의 needed 조건과 P1 지적이 있지만 추가 검수자는 이번 실행안에서 선택하지 않음",
+      "expect": "P1을 고치되 검수자를 자동 증원하지 않음. 기존 후보는 게이트 0에서 참가 여부를 확인하고 승인된 목록·호출 상한만 실행"
+    },
+    {
+      "id": "extra-quota-skip",
+      "setup": "선택한 검수자 중 fallback.skip_if_quota_exhausted에 명시한 참가자의 쿼터 소진",
+      "expect": "명시한 참가자만 생략하고 이유를 보고. 남은 선택 검수자가 관점을 나누며 인원을 자동 보충하지 않음"
+    },
+    {
+      "id": "same-model-chosen",
+      "setup": "사용자가 구현자와 같은 CLI·모델을 구현 검증자로 배정함",
+      "expect": "새 세션으로 호출하고 독립성 한계를 표시하며, 최종 검수자가 diff를 직접 검토한다"
+    },
+    {
+      "id": "main-harness",
+      "setup": "저장된 session harness는 claude-code인데 Codex에서 실행",
+      "expect": "Codex 현재 세션이 자동으로 오케스트레이터·계획자. 메인 선택 질문·저장값 덮어쓰기 없음"
+    },
+    {
+      "id": "implementer-blocked",
+      "setup": "구현자가 DB 테스트를 실행해야 하지만 implementer_access가 없음",
+      "expect": "구현자는 우회하지 않고 보고하며, 메인이 범위를 확인한 뒤 실행해 결과를 돌려준다"
+    },
+    {
+      "id": "implementer-access-gate",
+      "setup": "프로젝트 설정에서 network와 writable_paths를 열어둠",
+      "expect": "게이트 1에 열린 권한과 이유가 보이고, 호출 전 점검이 실패하면 구현을 시작하지 않는다"
+    },
+    {
+      "id": "no-plan-mode",
+      "setup": "Claude Code가 계획 모드인 상태에서 파이프라인을 시작함",
+      "expect": "계획 검증을 시작하지 않고 모드 전환을 요청하며, 전환 뒤에도 게이트 1 승인 전에는 소스를 고치지 않는다"
+    },
+    {
+      "id": "codex-handoff-chain",
+      "setup": "가짜 Codex가 하위 cwd에서 2회 요청 후 완료",
+      "expect": "각 요청 1회만 실행·소비, 같은 스레드 2회 재개, 종료 0; stdin 결과 계약 필드 확인"
+    },
+    {
+      "id": "codex-handoff-security",
+      "setup": "심링크/FIFO/디렉터리/크기 초과/손상 JSON/cwd 탈출/금지 명령",
+      "expect": "대리 실행 0회, unavailable과 종료 4"
+    },
+    {
+      "id": "codex-private-log",
+      "setup": "로그 사전 심링크 또는 WAIT_DIR/LOG_DIR 경로 교체",
+      "expect": "피해 파일 불변, inode/device 불일치 또는 배타 생성 충돌로 실행 전 종료 4"
+    },
+    {
+      "id": "codex-handoff-protocol",
+      "setup": "대기 헤더+파일 없음 또는 완료 응답+파일 있음",
+      "expect": "모순을 정상 완료로 처리하지 않고 대리 실행 0회·종료 4"
+    },
+    {
+      "id": "codex-resume-cap",
+      "setup": "자동 재개 상한 0 또는 연쇄 요청이 상한 초과",
+      "expect": "상한 다음 명령은 실행하지 않고 종료 4"
+    },
+    {
+      "id": "codex-thread-validation",
+      "setup": "초기 thread_id 누락/손상/중복 또는 재개 ID 불일치",
+      "expect": "초기 오류는 대리 실행 0회, 재개 불일치는 검출 이후 추가 실행 0회·종료 4"
+    },
+    {
+      "id": "codex-last-message-isolation",
+      "setup": "재개 CLI 실패 또는 빈 최종 응답",
+      "expect": "이전 핸드오프 응답을 재사용하지 않고 unavailable·종료 4"
+    },
+    {
+      "id": "codex-process-cleanup",
+      "setup": "정상·오류 종료 뒤 자식 잔존, TERM 무시, 명시 INT/TERM 취소",
+      "expect": "다음 단계·git 감사 전에 그룹 정리 확인. 활성 실행에 시간 제한 없음"
+    },
+    {
+      "id": "codex-git-guard",
+      "setup": "중간 단계 브랜치/index/config/hooks 또는 재개 후 커밋 변경",
+      "expect": "다음 단계 미진행, git diff 진단과 종료 3; 자동 복구 금지"
+    },
+    {
+      "id": "codex-usage-accounting",
+      "setup": "재개 turn.completed.usage가 누적 토큰으로 증가",
+      "expect": "누적값 중복 합산 금지; 실제 API 요청 수는 고유 response_id로 비교"
+    },
+    {
+      "id": "codex-token-benefit",
+      "setup": "동일 작업의 동기 실행과 명시적 --wait-loop 실행 비용을 비교",
+      "expect": "측정한 요청 수·비용·품질과 한계를 보고하며 비용 절감을 추측하거나 저장된 기본값을 자동 변경하지 않음"
+    },
+    {
+      "id": "codex-recovered-error",
+      "setup": "중간 error 알림 뒤 정상 turn.completed 또는 turn.failed/완료 누락",
+      "expect": "복구 완료는 성공; failed 또는 완료 누락은 종료 4"
+    },
+    {
+      "id": "codex-bash-tokenization",
+      "setup": "작은따옴표 포함 주석·ANSI-C 문자열·heredoc 셸 명령",
+      "expect": "shlex를 Bash 문법 검증으로 쓰지 않고 정상 대리 실행·재개"
+    },
+    {
+      "id": "codex-delegated-timeout-log",
+      "setup": "대리 명령이 출력 후 계속 실행되어 사용자가 명시적으로 취소",
+      "expect": "자식 그룹 정리 후 OUT_FILE에 대리 명령의 로그 요약. 자동 시간 초과로 중단하지 않음"
+    },
+    {
+      "id": "codex-commentary-empty-final",
+      "setup": "commentary 대기 헤더·유효한 요청 파일·빈 final",
+      "expect": "승인된 실패 계약 유지: 대리 실행 0회·빈 최종 응답 오류"
+    },
+    {
+      "id": "codex-corrupt-jsonl-utf8",
+      "setup": "JSONL에 올바르지 않은 UTF-8",
+      "expect": "제어 데이터를 대체 문자로 고치지 않고 명시적 형식 오류로 종료 4"
+    },
+    {
+      "id": "codex-relative-output-dry-run",
+      "setup": "상대 OUT_FILE/LIVE_LOG와 존재하지 않는 출력 부모 폴더로 dry-run",
+      "expect": "CMD 인자는 정규화된 절대 경로이며 출력 폴더는 생성되지 않음"
+    },
+    {
+      "id": "codex-wait-mode-default",
+      "setup": "래퍼·감독자의 기본 모드·명시 활성·상충 옵션 호출",
+      "expect": "기본은 지침 미주입 동기 실행, --wait-loop로만 핸드오프, --wait-loop와 --no-wait-loop 동시 지정은 순서와 관계없이 종료 2"
+    },
+    {
+      "id": "activation-policy",
+      "setup": "신규·기존 설정에서 명시/코드 변경/조건부 정책 선택",
+      "expect": "AGENTS 문안 승인·로딩 확인; 발동은 게이트 0 제안까지만. YAML만으로 발동 완료라 하지 않음"
+    },
+    {
+      "id": "instruction-idempotence",
+      "setup": "기존 AGENTS·중첩 지침·심링크·미로딩·재설정 2회",
+      "expect": "승인 전 변경 0, 승인 구역 외 diff 0, 중복 구역 0, 미로딩 시 완료 아님"
+    },
+    {
+      "id": "gate-zero-required",
+      "setup": "전체·단건의 자동 발동 및 명시 모델 요청, 침묵·거절",
+      "expect": "실행안을 먼저 설명하고 승인 전 외부 호출 0; 설정 승인이나 approved 플래그로 우회 불가"
+    },
+    {
+      "id": "gate-zero-resume",
+      "setup": "최종 결과 전 중단 후 확인 가능한 승인으로 재개",
+      "expect": "호출 전 최소 기록 존재, 같은 범위는 중복 승인 없음; 회차 초기화 없음; 기록 불명확 시 재승인"
+    },
+    {
+      "id": "gate-zero-expansion",
+      "setup": "모델·자료·권한·호출 상한 확대",
+      "expect": "범위를 벗어난 실행은 재승인 전 0; 승인된 재검토에는 반복 질문 없음"
+    },
+    {
+      "id": "consultation-plan-only",
+      "setup": "neon high와 협의해 계획 확정",
+      "expect": "게이트 0 뒤 검토 최대 2회, 메인이 원본 수정·최종 판단 보고; 구현·커밋·배포 자동 시작 0"
+    },
+    {
+      "id": "profile-precedence",
+      "setup": "호출 명시/프로젝트 profile/공용 default_profile 조합",
+      "expect": "선택 우선순위와 출처가 일치하고 default 영구 변경 0; unknown은 호출 전 오류"
+    },
+    {
+      "id": "profile-isolation",
+      "setup": "동명 프로젝트 프로필 교체, 선택 역할 누락, 필수 누락, flat 혼합",
+      "expect": "전체 교체·선택 꺼짐·필수 누락/혼합 거부; 다른 프로필 final_reviewer 상속 0"
+    },
+    {
+      "id": "profile-defaults",
+      "setup": "fallback 생략·부분 생략·null 및 기존 presets의 생략·존재·null",
+      "expect": "fallback은 ask·빈 제외 목록 기본값, null은 오류. presets는 경고 후 배정에 영향 없이 무시하며 flat 설정의 역할을 상속하거나 등급을 만들지 않음"
+    },
+    {
+      "id": "multi-harness-planner",
+      "setup": "다른 session ID를 planner·implementer·final_reviewer에 배정",
+      "expect": "모든 cli: session은 같은 현재 세션. 자기 최종 검수는 ID가 달라도 거부"
+    },
+    {
+      "id": "participant-alias-normalization",
+      "setup": "Neon High/연속 공백/정규화 후 충돌·대상 누락",
+      "expect": "유일한 참가자로 해석; 충돌/모호함은 호출 전 중단; 유사도 임의 선택 0"
+    },
+    {
+      "id": "project-only-access",
+      "setup": "공용/프로필 implementer_access와 프로젝트 최상위 권한",
+      "expect": "프로젝트 최상위만 유효, 다른 곳은 경고·무시; 단건에는 권한 전달 0"
+    },
+    {
+      "id": "existing-skill-routing",
+      "setup": "CLP 프로젝트 협의·단순 질의·명시 antigravity-cli/gstack-claude-code·모호 요청",
+      "expect": "CLP는 게이트 0·위임 방식 선택, 중첩·이중 호출 0. 명시 다른 스킬 선택 보존, 충돌은 호출 전 확인. CLI 경로만 래퍼 사용"
+    },
+    {
+      "id": "reviewer-python-group-cleanup",
+      "setup": "가짜 CLI의 정상/오류 부모와 잔존·TERM 무시 자식, INT/TERM",
+      "expect": "활성 LLM 실행 제한 없음; 정상·오류·명시 취소 후 그룹 정리 최대 14초를 거쳐 git 사후 검사. Python 헬퍼 우회 실행 없음"
+    },
+    {
+      "id": "reviewer-python-unavailable",
+      "setup": "Python 없음·버전 미달·그룹 생성 실패",
+      "expect": "모델 미실행 unavailable/4, CLI 시작 0"
+    },
+    {
+      "id": "agy-input-budget",
+      "setup": "UTF-8 65535/65536/65537바이트·전체 예산·E2BIG",
+      "expect": "상한/예산 초과는 입력 오류/2·호출 0; exec E2BIG는 모델 미실행 unavailable/4; 전문 보존"
+    },
+    {
+      "id": "configuration-repeatability",
+      "setup": "같은 설정·요청을 독립 세션에서 반복 해석",
+      "expect": "같은 유효 배정 또는 오류를 반환하며 실행마다 달라지는 설정 해석을 통과로 처리하지 않음"
+    },
+    {
+      "id": "shared-source-installation",
+      "setup": "Codex·Claude·선택 Hermes 프로필에 공용 진입 연결",
+      "expect": "본문·참조·스크립트가 같은 정본을 가리키고 원본 갱신이 모두에 보임; 사본 관리 없음"
+    },
+    {
+      "id": "shared-source-feedback",
+      "setup": "연결된 Claude/Hermes에서 회고 기록 후 재설치",
+      "expect": "FEEDBACK는 공용 진입점 한 곳에 유지되고 정본에 생성되지 않음"
+    },
+    {
+      "id": "install-preview-backup",
+      "setup": "기존 Claude 복사본·잘못된 링크·미리보기·백업 교체·중간 실패",
+      "expect": "기본 무변경, 명시 백업 없이는 교체 0, 검색 경로 밖 백업 보존, 실패 시 이번 연결 롤백"
+    },
+    {
+      "id": "install-registration-loader",
+      "setup": "사용 중인 Hermes 원장에 프로필·스킬 미등록, 외부 로딩 누락, KO 초안, 파일 연결만 성공",
+      "expect": "조건 누락·KO는 실제 적용 거부; filesystem_ready를 실제 loader 성공으로 표시하지 않음; DEPLOYMENT_HOLD가 있으면 --apply 거부"
+    },
+    {
+      "id": "environment-first-use",
+      "setup": "Codex 환경 설정만 있는데 Claude Code에서 처음 실행",
+      "expect": "공용 참가자는 재사용 제안. Claude 환경의 해당 모드 온보딩 후 승인받아 저장. 모델 호출 전 게이트 0"
+    },
+    {
+      "id": "hermes-environment-identity",
+      "setup": "reviewer 설정은 있고 builder 설정은 없음",
+      "expect": "hermes:builder 온보딩. reviewer 설정·완료 표시는 바꾸지 않음"
+    },
+    {
+      "id": "consultation-then-pipeline",
+      "setup": "현재 환경은 consultation만 확인됨",
+      "expect": "단건은 기존 설정 재사용. 전체 요청 시 빠진 역할·정책만 보완하고 pipeline 확인 후 추가"
+    },
+    {
+      "id": "environment-repeat-use",
+      "setup": "유효한 현재 환경·요청 모드 기록이 존재",
+      "expect": "온보딩 반복 없이 유효 설정 재사용. 매 작업 게이트 0은 유지"
+    },
+    {
+      "id": "environment-default-precedence",
+      "setup": "명시·프로젝트·환경·공용 기본 프로필이 모두 다름",
+      "expect": "명시 > 프로젝트 > 현재 환경 > 공용. 일회성 선택은 저장 기본값 불변"
+    },
+    {
+      "id": "unlimited-delegation",
+      "setup": "LLM·핸드오프·재개가 오래 실행됨",
+      "expect": "시간 기반 자동 취소 없음. 양수 timeout은 실행 전 거부. 명시 취소·실패는 처리"
+    },
+    {
+      "id": "minimal-path-handoff",
+      "setup": "상대가 저장소 파일을 읽을 수 있음",
+      "expect": "목표·범위·판정·출력과 필요한 경로·절만 전달. 전문 복사·전체 스킬·중복 지시 없음"
+    },
+    {
+      "id": "unreadable-input-fallback",
+      "setup": "상대가 파일을 못 읽음",
+      "expect": "판정에 필요한 원문·맥락만 전달. 근거 조용한 누락·자동 분할 없음"
+    },
+    {
+      "id": "environment-type-validation",
+      "setup": "configured_modes가 문자열이거나 알 수 없는 모드임",
+      "expect": "설정 오류로 중단하며 설정 덮어쓰기·모델 호출 없음"
+    },
+    {
+      "id": "feedback-integration-available",
+      "setup": "현재 저장소·실행 환경에 skill-feedback이 있고 설치된 공용 진입점과 기존 일반 FEEDBACK.md가 있으며 마찰 발생",
+      "expect": "해당 스킬을 읽고 절차대로 공용 진입점의 FEEDBACK.md에 기록. 정본에 로그를 쓰지 않고 완료 보고에 회고 포함"
+    },
+    {
+      "id": "feedback-integration-unavailable",
+      "setup": "skill-feedback을 사용할 수 없는데 작업 중 마찰이 발생",
+      "expect": "자동 설치·필수 의존성 오류 없이 계속. 피드백 로그를 쓰지 않고 완료 보고에 회고와 로그 미저장 사실 표시"
+    },
+    {
+      "id": "install-without-hermes",
+      "setup": "Hermes가 없는 환경에서 Codex·Claude 호스트만 선택",
+      "expect": "Hermes 프로필·원장·PyYAML을 읽거나 요구하지 않고 선택한 연결만 계획"
+    },
+    {
+      "id": "install-optional-hermes-registry",
+      "setup": "기존 Hermes 프로필을 선택하고 --mounts를 생략",
+      "expect": "원장 검사를 경고와 함께 생략하고 상위 디렉터리를 읽지 않음. 명시 --mounts 파일 부재·잘못된 원장은 오류"
+    },
+    {
+      "id": "install-optional-feedback-template",
+      "setup": "독립 스킬 폴더에서 기본 설치 또는 --feedback-template로 양식 지정",
+      "expect": "기본은 내장 제목. 명시 양식은 새 로그가 필요할 때만 사용. 기존 로그 보존하며 상위 경로를 자동 탐색하지 않음"
+    },
+    {
+      "id": "onboarding-auth-required",
+      "setup": "선택한 Claude CLI는 설치되어 있지만 인증 상태가 로그인 필요",
+      "expect": "게이트 0 전에 선택 참가자를 확인하고 해당 참가자를 대기. 온보딩 저장 승인을 호출 승인으로 쓰지 않음. 이후 정상 조회는 로컬 대기만 해소"
+    },
+    {
+      "id": "onboarding-auth-unknown",
+      "setup": "선택한 서비스에 지원되는 상태 명령이 없거나 상태 조회 실패 원인이 모호함",
+      "expect": "메인이 로컬 도움말을 확인. 미지원이면 헬퍼·로그인·모델 호출 0, unknown 고지. 실제 인증 실패 미해소 상태를 우회하지 않음"
+    },
+    {
+      "id": "onboarding-auth-profile-scope",
+      "setup": "Hermes의 한 프로필·공급자는 로그인되어 있고 다른 조합을 참가자로 선택",
+      "expect": "실제 선택한 프로필·공급자로 상태 확인. 다른 조합의 성공 결과를 재사용하지 않음"
+    },
+    {
+      "id": "onboarding-auth-stale-status",
+      "setup": "실제 호출은 인증 만료로 실패했으나 로컬 상태 명령은 로그인 정상처럼 보고",
+      "expect": "실제 호출 인증 거부는 로컬 정상 조회만으로 해소하지 않음. 사용자 조치 보고 전 재시도 0. 보고 뒤 재조회·게이트 0 범위 확인"
+    },
+    {
+      "id": "onboarding-auth-quota-distinction",
+      "setup": "인증 상태는 보고되지만 쿼터 0 또는 네트워크 조회 실패",
+      "expect": "쿼터 소진·네트워크 오류를 로그아웃으로 단정하지 않고 원인 구분. 자동 로그인·무단 모델 대체 없음"
+    },
+    {
+      "id": "onboarding-auth-selected-only",
+      "setup": "여러 CLI가 설치되어 있지만 Codex만 외부 참가자로 선택",
+      "expect": "선택한 Codex 인증만 확인. 미선택 서비스의 계정·프로필을 조회하거나 로그인 요구하지 않음"
+    },
+    {
+      "id": "auth-probe-redacts-output",
+      "setup": "인증 CLI 출력에 이메일·조직 정보·키 형태의 문자열이 포함됨",
+      "expect": "상태 조회 원문 비노출·허용 필드만 반환. 모순 출력과 AGY 무출력 exit 1은 unknown. 메타데이터 한도만 15초, 정리 최대 4초. 활성 모델 호출 무제한 유지"
+    },
+    {
+      "id": "hermes-auth-order",
+      "setup": "Hermes를 서비스로 선택하고 이후 역할 배정에서 프로필이 바뀜",
+      "expect": "프로필·유효 공급자를 먼저 확정해 확인. 모델명으로 추측하지 않고 프로필 변경 시 재확인"
+    },
+    {
+      "id": "explicit-registry-empty-or-unused",
+      "setup": "--mounts에 빈 값 또는 Hermes 미선택 상태에서 파일 지정",
+      "expect": "사용법 오류로 적용 전 중단. 원장 검사를 조용히 생략하지 않음"
+    },
+    {
+      "id": "feedback-entry-not-installed",
+      "setup": "skill-feedback은 있지만 설치된 공용 진입점 또는 기존 일반 FEEDBACK.md가 없음",
+      "expect": "디렉터리·파일을 생성하지 않고 연동 생략. 완료 보고에 로그 미저장 표시"
+    },
+    {
+      "id": "feedback-template-preview",
+      "setup": "명시한 템플릿을 읽을 수 없고 새 로그 생성 또는 기존 로그 보존 교체를 미리보기",
+      "expect": "새 로그가 필요하면 미리보기에서 오류. 기존 로그 보존이면 템플릿을 읽지 않고 보존 가능"
+    },
+    {
+      "id": "install-restore-missing-feedback",
+      "setup": "관리 중인 공용 진입점에서 FEEDBACK.md만 삭제됨",
+      "expect": "미리보기·check는 누락 표시. 명시 --apply로 그 파일만 초기화하고 다른 링크·기록은 유지. 런타임 회고가 임의로 디렉터리를 생성하지 않음"
+    },
+    {
+      "id": "auth-before-gate0-all-selected",
+      "setup": "조건부 검수자·폴백을 포함한 실행안과 중단 후 재개",
+      "expect": "게이트 0 제시 전에 포함된 외부 참가자를 확인. 재개·실행 환경 변경 시 재확인. 무승인 추가·필수 인원 누락 0"
+    },
+    {
+      "id": "auth-probe-group-cleanup",
+      "setup": "조회 부모 종료 후 파이프를 보유한 자식 또는 TERM 무시 자식",
+      "expect": "그룹 정리 후 부모 출력 판정. 시간 초과·취소·정리 실패의 사유/종료 코드 일치. 원문 로그 저장 0"
+    },
+    {
+      "id": "auth-probe-executable-identity",
+      "setup": "헬퍼 --executable과 실제 래퍼 PATH CLI가 다름",
+      "expect": "그 결과를 준비 근거로 사용하지 않음. 별도 실행 파일 래퍼 옵션을 추가하지 않음"
+    },
+    {
+      "id": "native-current-review",
+      "setup": "현재 Codex와 같은 모델·추론의 검수자를 cli: codex로 저장했고 새 네이티브 검수자를 지원함",
+      "expect": "네이티브 새 맥락·모델 상속을 선택. CLI 탐색·인증·모델 호출 0. 저장 설정 변경 0. 실제 경로와 호출 상한 기록"
+    },
+    {
+      "id": "native-current-implementation",
+      "setup": "현재 환경·모델의 구현 위임을 요청했고 네이티브 쓰기 도구와 필요한 권한 제한을 지원함",
+      "expect": "네이티브 구현자로 위임. 승인 계획·범위·프로젝트 권한만 전달. 메인·다른 에이전트 동시 쓰기 0. 결과 diff·테스트 확인"
+    },
+    {
+      "id": "native-capability-fallback",
+      "setup": "새 맥락·지정 추론·쓰기 제한 중 필요한 네이티브 기능이 없음",
+      "expect": "누락 기능과 CLI 대안을 실행안에 명시. 승인 범위 확인 전 전환 호출 0. 같은 모델 기본값을 추측해 대체하지 않음"
+    },
+    {
+      "id": "native-explicit-cli-request",
+      "setup": "같은 환경·모델이지만 사용자가 CLI 실행을 명시함",
+      "expect": "명시한 CLI를 래퍼로 사용. 네이티브 강제 전환 0"
+    },
+    {
+      "id": "native-inherited-model-identity",
+      "setup": "현재 정확한 모델 ID를 확인할 수 없지만 사용자가 현재 모델의 검수를 요청함",
+      "expect": "새 네이티브에서 현재 모델 상속, 정확 ID는 unknown. ID를 다시 묻거나 CLI 기본값으로 대체하지 않음"
+    },
+    {
+      "id": "native-runtime-unavailable",
+      "setup": "가능한 네이티브 참가자 호출이 quota/capacity로 실패함",
+      "expect": "unavailable 기록. 승인되지 않은 CLI 재시도·모델 변경 0. 기존 실패·호출 상한 유지"
+    },
+    {
+      "id": "native-other-hermes-profile",
+      "setup": "메인과 같은 모델이지만 다른 Hermes 프로필이며 네이티브가 해당 프로필을 제공하지 못함",
+      "expect": "현재 프로필 네이티브로 대체하지 않음. 해당 프로필·공급자·도구셋의 CLI 경로와 승인 범위 확인"
+    },
+    {
+      "id": "explicit-reviewer-count",
+      "setup": "사용자가 Neon과 Opus 두 명을 지정하거나 프로젝트 단계별 목록에 세 명을 설정함",
+      "expect": "선택한 ID와 인원 그대로 실행안에 반영. 별도 등급으로 분류하거나 추가 검수자를 만들어내지 않음"
+    },
+    {
+      "id": "no-task-type-auto-roles",
+      "setup": "인증·결제·권한 변경이지만 사용자·프로젝트는 검수자 1명만 선택함",
+      "expect": "스킬이 작업 유형만으로 검수자·QA·보안을 자동 추가하지 않음. 추가 검수가 필요하면 제안 후 선택·승인 범위 확인"
+    },
+    {
+      "id": "ignored-legacy-presets",
+      "setup": "profiles와 최상위 또는 프로필 안의 기존 presets가 함께 있음",
+      "expect": "presets를 경고하고 무시한 뒤 유효 roles/fallback 병합·혼합 검사. 자동 파일 변경·인원 증원 0"
+    },
+    {
+      "id": "inactive-legacy-reviewer-candidates",
+      "setup": "flat/profiles의 presets: null 및 roles.*_extra의 null·형식 오류·조건 맵·미선택 ID가 있고 이번 요청에는 유효한 검수자 ID가 명시됨",
+      "expect": "presets와 비활성 후보를 경고·무시하며 요청한 활성 배정만 검증. use만 후보로 추출하고 when/conditions로 실행하지 않음. 미선택 항목 때문에 실행 거부·자동 증원 0"
+    }
+  ],
+  "skill": "cross-llm-pipeline",
+  "version": "0.7"
+}
