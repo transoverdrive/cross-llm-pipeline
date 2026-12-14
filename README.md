@@ -2,121 +2,160 @@
 
 English | [한국어](README.ko.md)
 
-## Introduction
+**A skill that lets the AI coding tool you are using hand reviews and implementation to other AIs.**
 
-Use several LLMs to review a plan or carry out a development task. The session you are using coordinates the work and prepares the plan. Other models provide independent reviews or implement an approved plan.
-
-Choose a single consultation to review and finalize an existing artifact. Choose the full pipeline for planning, plan review, implementation, and implementation review. See [SKILL.md](SKILL.md) for the workflow and approval gates.
-
-CLI adapters support Claude Code, Codex, Antigravity CLI, and Hermes. External CLI participants need their CLI installed and access to the selected model. Review requests and git checks do not provide complete isolation. See [CLI adapters](references/cli-adapters.md#read-only-reviewdesignsecurityresearch--wrapper-commands) for access limits.
-
-For current-environment delegation, see [native and CLI selection](references/cli-adapters.md#delegation-method).
-
-## Installation
-
-### Requirements
-
-Use Python 3.9 or later on a POSIX system. Install the coding apps you want to use separately. Hermes requires an existing profile and PyYAML in the Python environment used for the installer.
-
-The installer places the English skill files and both README translations in `~/.agents/skills/cross-llm-pipeline/`. Codex discovers that folder directly; Claude and selected Hermes profiles link to it. Installation does not log in or call models.
-
-### Get the release
-
-Download and extract a tagged release, or clone the standalone repository outside the installation folder. Clone the v0.7.0 release:
-
-```bash
-git clone --branch v0.7.0 "https://github.com/transoverdrive/cross-llm-pipeline.git" "$HOME/.local/share/cross-llm-pipeline/source"
-cd "$HOME/.local/share/cross-llm-pipeline/source"
-```
-
-If you extracted a release, change into its directory containing `SKILL.md` and this README instead. Keep this source directory separate from `~/.agents/skills/cross-llm-pipeline/`.
-
-### Install Codex and Claude Code
-
-Preview the targets, then apply after reviewing the output:
-
-```bash
-python3 scripts/install-links.py --host codex --host claude
-python3 scripts/install-links.py --host codex --host claude --apply
-```
-
-Select only the apps you use. Existing installations or conflicting paths require the backup-preserving update command below.
-
-### Include Hermes
-
-If the installer Python lacks PyYAML, create an isolated environment in the external source directory:
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install PyYAML
-```
-
-To connect all three apps and the existing default Hermes profile:
-
-```bash
-python3 scripts/install-links.py --host codex --host claude --host hermes --hermes-profile default
-python3 scripts/install-links.py --host codex --host claude --host hermes --hermes-profile default --apply
-```
-
-For a named profile, replace `default` with its existing name. Repeat `--hermes-profile` for multiple profiles. Hermes must load the selected profile's `skill-set` directory; see [Hermes loading configuration](references/installation.md#preview-check-apply). The installer checks this setting without changing it or creating profiles.
-
-### Update and verify
-
-Obtain the chosen new release in the external source directory. From that directory, preview and update with the same host/profile selection. For Codex and Claude Code:
-
-```bash
-python3 scripts/install-links.py --host codex --host claude
-python3 scripts/install-links.py --host codex --host claude --replace-with-backup --apply
-python3 scripts/install-links.py --host codex --host claude --check
-```
-
-Include the Hermes options above when updating its links too. Replacements keep backups outside skill discovery and preserve the installed `FEEDBACK.md`.
-
-`--check` verifies installed-file hashes and link targets. Open a new app session and confirm the skill is available; filesystem checks do not prove actual loading. First-use model/role setup follows [onboarding](references/onboarding.md#configuration-check-every-skill-invocation). For backup locations, optional registry integration, and rollback behavior, see the [installation reference](references/installation.md).
-
-## Usage
-
-After installation, open your project in an app that loads the skill. Ask for work by name:
+While working in Claude Code, you can have Codex review a plan, hear what Gemini thinks, and let Claude finish the work. There is no copying between windows.
 
 ```text
-Use cross-llm-pipeline to consult <registered participant> and finalize docs/plan.md.
+You     Settle this plan with Codex.
+
+Claude  I'll ask Codex (GPT-6.3 Astra, high) to review docs/plan.md once.
+        Codex only reads; I'll revise the plan. Shall I start?
+
+You     Yes.
+
+Claude  Codex raised 3 issues.
+        I worked 2 into the plan and left out 1 that was already covered.
 ```
 
-```text
-Use cross-llm-pipeline to plan and implement this feature.
-```
+## Why use it?
 
-On first use in each environment, the skill guides you through [onboarding](references/onboarding.md#configuration-check-every-skill-invocation). A single consultation needs participant settings. The full pipeline adds role assignments.
+An AI rereading its own plan or code tends to repeat the same assumptions and miss the same problems. Asking another AI helps, but you have to explain the background and carry the answers back every time.
 
-Before calling another LLM, the coordinating session explains the proposed workflow and asks for your approval. A configured activation condition does not authorize a model call. See [start approval](references/consultation.md#gate-0--mandatory-start-approval).
+This skill does that for you. **The AI you are talking to runs the process**, tells the other AI which files to read and what to judge, and sorts out the results.
 
-For named participants, aliases, and saved workflow profiles, see [configuration](references/configuration.md). These names must resolve to your registered models. To request onboarding again, ask to rerun onboarding, for example `파이프라인 재설정`.
+## What you get
 
-To propose the workflow automatically for selected project changes, configure the project's activation conditions during onboarding. See [project instructions](references/onboarding.md#6-activation-conditions-and-project-instructions).
+- **Everything in one place.** Plans, reviews, and implementation results all come back to your conversation.
+- **Fresh eyes.** Reviewers work in a new session that has not seen your conversation and judge from the files.
+- **It asks first.** You see which AI will do what, and nothing is called until you approve.
+- **One AI edits at a time.** If repository files change during a review, it stops and tells you.
+- **Your existing accounts.** It uses the CLIs you are already logged in to, so this skill needs no API keys of its own.
 
-Delegated LLM work has no elapsed-time limit. You can explicitly cancel it. For cancellation behavior and input limits, see [execution boundaries](references/cli-adapters.md#execution-time-and-input-boundaries).
+## When to use it
 
-## Repository layout
-
-Paths below are relative to this skill directory:
-
-| Path | Purpose |
+| What you want | Say something like |
 |---|---|
-| [README.md](README.md) | English introduction, installation, and usage |
-| [README.ko.md](README.ko.md) | Korean introduction, installation, and usage |
-| [SKILL.md](SKILL.md) | Entry instructions, roles, workflow, approval gates, and prompt handoff |
-| [references/onboarding.md](references/onboarding.md) | First-use setup and project activation conditions |
-| [references/configuration.md](references/configuration.md) | Participants, aliases, profiles, and environment settings |
-| [references/consultation.md](references/consultation.md) | Single consultations and start approval |
-| [references/installation.md](references/installation.md) | Shared file installation, host links, and updates |
-| [references/cli-adapters.md](references/cli-adapters.md) | CLI invocation and access limits |
-| [references/validation.md](references/validation.md) | Review criteria, independence, and fallback |
-| [references/artifacts.md](references/artifacts.md) | Plan and review records |
-| [scripts/check-auth.py](scripts/check-auth.py) | Sanitized CLI authentication status checks |
-| [scripts/install-links.py](scripts/install-links.py) | Installation preview, file deployment, host links, and checks |
-| [scripts/run-reviewer.sh](scripts/run-reviewer.sh) | Reviewer invocation wrapper |
-| [scripts/reviewer-runner.py](scripts/reviewer-runner.py) | Reviewer input checks and process cleanup |
-| [scripts/run-implementer.sh](scripts/run-implementer.sh) | Implementer invocation wrapper |
-| [scripts/codex-wait-loop.py](scripts/codex-wait-loop.py) | Codex execution and optional handoff/resumption |
-| [evals/evals.json](evals/evals.json) | Evaluation scenarios |
+| A second opinion on a plan or document | "Talk this design over with Gemini" |
+| Another AI to review your work | "Build the login feature with the pipeline" |
+| Another AI to implement | "You plan it and have Codex implement it" |
+| Your own order | "Have Codex draft it, you revise it, then get a final review from Gemini" |
+
+For one-line edits and quick questions, it is faster without this skill.
+
+## Supported tools
+
+Claude Code, Codex, Antigravity CLI (Gemini), Hermes Agent
+
+Start the conversation in one of them and call the others from there. The tools you call need their CLI installed and logged in. Starting from Antigravity CLI requires version 1.5.16 or later.
+
+## Getting started
+
+### 1. Install
+
+You need Python 3.9 or later. To hand off implementation, the project must be a git repository. Reviews also work without git, but file changes cannot be checked.
+
+```bash
+git clone https://github.com/transoverdrive/cross-llm-pipeline.git
+cd cross-llm-pipeline
+python3 scripts/install.py --host claude --host codex
+```
+
+This only shows what would change. To install, run it again with `--apply` at the end. `--host` is the tool you start conversations in: `claude`, `codex`, `antigravity`, or `hermes`.
+
+<details>
+<summary>Hermes, updates</summary>
+
+- **Hermes:** add `--host hermes --hermes-profile <profile>`. The skill is linked into the `skill-set` folder of that profile. Check that `skills.external_dirs` in the profile's `config.yaml` lists `skill-set`.
+- **Updates:** after `git pull`, run the same command with `--replace-with-backup --apply`. Your current installation is backed up.
+
+</details>
+
+### 2. Set up your project
+
+Each project is set up separately. You can skip this if you only want consultations. Open a new conversation in the project and say:
+
+```text
+Set up cross-llm-pipeline.
+```
+
+There are two questions.
+
+1. **How would you like to use this in this project?** Choose consultation only, getting reviews, or handing off implementation, or describe the order you want.
+2. **Does this setup look right?** It checks which AIs and models you can use and recommends a setup. Just say what to change.
+
+Once you decide, it checks that the AIs are installed, logged in, and up to date, and makes one short test call for each combination of tool, model, and reasoning level you chose. If something is wrong, it tells you how to fix it. Updating and logging in are up to you.
+
+Both answers are saved in that project's `AGENTS.md`, so every project can work differently. When you first open the same project in another tool, only the second question is asked again.
+
+## Using it
+
+After setup, just ask in your normal conversation. There are no commands to memorize.
+
+### Consult another AI
+
+```text
+Settle docs/plan.md with Codex.
+Ask it to look for anything missing on security.
+```
+
+1. You see what will be sent to which model, and approve it.
+2. The other AI reviews the document in a new session.
+3. The AI you are talking to judges the comments, revises the document, and tells you what it left out and why.
+
+It does not start writing code.
+
+### Take a feature from start to finish
+
+```text
+Build the password reset feature with cross-llm-pipeline.
+```
+
+| Step | What happens | What you do |
+|---|---|---|
+| 1. Plan | The AI you are talking to writes the plan and acceptance criteria. | Say what you want. |
+| 2. Start approval | It shows the AIs to call, the order, their access, and the maximum number of calls. | **Approve it.** |
+| 3. Plan review | Another AI reviews, and the AI you are talking to revises the plan. | **Confirm the plan.** |
+| 4. Implementation | The one AI you chose writes the code. | Wait. |
+| 5. Code review | A session separate from the implementer looks at the changes and test results. | Wait. |
+| 6. Wrap-up | It sums up the result and any open problems. | **Check the result.** |
+
+### Do it differently this time
+
+Just say so. Your saved settings stay as they are.
+
+```text
+Have Codex implement it this time.
+Have Gemini review the code too.
+Skip the plan review.
+```
+
+### See or change the settings
+
+```text
+Show me the current pipeline settings.
+Reset the pipeline.
+```
+
+You can also edit the `cross-llm-pipeline` section of the project's `AGENTS.md` yourself.
+
+### When something goes wrong
+
+| Situation | What happens |
+|---|---|
+| You are logged out or out of quota | It tells you why it failed and asks whether to use another model. It never switches on its own. |
+| Files change during a review | It stops and shows you what changed. It does not revert anything on its own. |
+| You want to stop | Use your tool's stop button or Esc. Files changed so far stay as they are. |
+
+## Good to know
+
+- Calling another AI uses your quota for that service. You see the maximum number of calls before it starts.
+- The contents of files needed for a review are sent to that AI service.
+- Reviewers are asked to read only, and file changes are checked, but **this is not full isolation.** Changes to files ignored by git or outside the repository are not detected.
+- Limiting an implementer's network, folder, and git access item by item works only with Codex, and does not cover MCP servers you have set up in it. Opening the network also opens the internet.
+
+For details, see [process and rules](SKILL.md), [setup](references/setup.md), and [CLIs and access](references/cli.md).
+
+## License
+
+[MIT](LICENSE)

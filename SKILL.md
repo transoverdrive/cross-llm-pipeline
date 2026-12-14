@@ -1,165 +1,90 @@
 ---
 name: cross-llm-pipeline
-description: "Use for cross-LLM work explicitly requested as cross-llm-pipeline or assigned to it by project instructions. Supports the full planning/implementation pipeline and single consultations on project artifacts using registered participants or aliases. Explain the workflow and obtain user approval before calling another LLM. Do not intercept general questions, ordinary reviews, simple external queries, or explicit requests for another skill. Triggers - 교차 검증 파이프라인, cross-llm-pipeline, 파이프라인 재설정, 등록한 모델과 상의해서 계획 확정"
+description: "Use to have another LLM review, implement, or discuss work from inside the current AI coding tool. Use only when the user says cross-llm-pipeline, asks for a specific LLM to review, implement, or discuss this project's documents or code, or project instructions name this skill. Always get approval before calling another LLM. Do not use for questions unrelated to the project, ordinary code review, or requests that name another skill. Triggers - cross-llm-pipeline, 파이프라인으로 진행해줘, Codex와 상의해서 확정해줘, 제미나이에게 이 계획 검토받아줘, 파이프라인 재설정"
 ---
 
-# Cross-LLM Pipeline (v0.7.0 English canonical)
+# Cross-LLM Pipeline
 
-> Scope: cross-LLM orchestration shared across projects. Repository files are relative to the project root; bundled paths are relative to this skill directory. This is the English canonical source.
+The session talking with the user is the **main**. It runs the work and makes the final judgment. Every other LLM starts in a new session, does one assigned job, and ends.
 
-Read details only when needed.
+- First use, changing settings, checking the AIs to be used: [references/setup.md](references/setup.md)
+- Call commands, access, failure handling: [references/cli.md](references/cli.md). Read it before calling another LLM.
 
-- Shared installation and Codex/Claude/Hermes links: `references/installation.md`
-- Mode selection, existing-skill boundaries, Gate 0, and single consultation: `references/consultation.md`
-- Participants, aliases, and profile selection/merging: `references/configuration.md`
+## Starting
 
-- Delegation method, native agents, CLI invocation, and access limits: `references/cli-adapters.md`
-- Configuration checks and onboarding (environment/model/reasoning): `references/onboarding.md`
-- Selected reviewers, independence, and fallback: `references/validation.md`
-- Minimum artifact invariants and manifest: `references/artifacts.md`
-- Resolve delegation through `references/cli-adapters.md`, Delegation method. CLI reviewers use `scripts/run-reviewer.sh`; CLI implementers use `scripts/run-implementer.sh`.
+Look for the `## cross-llm-pipeline` section in `AGENTS.md` at the project root.
 
-## Core Principles
+| Request | What to do |
+|---|---|
+| Consultation only | Follow "Consultation" below. No settings are needed. |
+| The saved way of working is "consultation only" | Treat it as configured even without a table of environments. Follow "Consultation". |
+| The current environment has a setup | Follow the saved way of working. |
+| Otherwise, no section or no setup for the current environment | Set it up first with `setup.md`. |
 
-1. **The session running this skill is automatically the orchestrator and planner.** Read its actual harness, model, and reasoning. Record unavailable metadata as unknown instead of inventing values.
-   Profiles cannot assign planning to another environment. Resolve `cli: session` role references to this current session for this run; never rewrite saved settings to do so.
-   The context built with the user exists only in the planning session; delegate one-off tasks in fresh native or CLI sessions.
-2. **Only one writer at a time.** Only the implementation-stage implementer edits source.
-   Reviewers, designers, QA, and security reviewers return read-only text results; the main saves the files.
-3. **Use the main harness's native artifacts.** If project instructions define planning/issue management, follow their storage and update rules.
-   Otherwise, keep plans, task lists, and completion reports in the user's harness-native
-   artifacts (such as Antigravity artifacts) or project documents. The skill specifies only
-   minimum invariants such as identifying review targets, recording reviewers/models, and recording gate decisions; formats and wording are not mandatory. Pass actual paths/IDs in the brief.
-   Create a snapshot copy only when external reviewers cannot access a native artifact; the native original remains authoritative.
-4. **Worktrees are not the default.** Sequential work does not cause same-directory editing conflicts.
-   Use worktrees only when several models implement the same task concurrently for comparison.
-5. **No recursion.** A called agent must not call other agents or run this skill again.
-   Wrapper scripts block recursion using `CROSS_LLM_PIPELINE_DEPTH`.
-6. **Identify participants down to the model, not just the harness.** Hermes in particular can change its profile, model, and reasoning
-   per invocation, so record the actual model and reasoning level in role assignments, not just the CLI name.
-   Separate reviewers from the author's conversation context and default to another model family (`references/validation.md`, Independence).
+Anything the user asks to do differently applies to this request only; do not change the settings. If a consultation-only project gets an implementation request, ask whether to do it just this once or change the settings.
 
-## Roles
+## Full process
 
-### Core roles
+1. **Plan:** the main agrees on a plan and acceptance criteria with the user. Do not continue without acceptance criteria.
+2. **Start approval:** get it as described in "Start approval" below.
+3. **Plan review:** reviewers read the plan and comment. The main revises the plan with the comments that hold up. **Implement only after the user confirms the plan.**
+4. **Implementation:** only the main or one chosen implementer edits code.
+   - First check `git status` and record the current commit. If there are existing changes, agree with the user on how to tell them apart.
+   - The implementer reports the files changed, tests run and their results, departures from the plan, and anything access limits prevented.
+5. **Code review:** a session separate from the implementer reads the plan, the diff, and the test results. Put the commit from just before implementation and the test results in the prompt. Errors, data loss, security problems, and missed acceptance criteria must be fixed; the main judges the rest. Whoever implemented makes the fixes. Fix and re-review at most twice, then ask the user.
+6. **Wrap-up:** report the result, tests, failed or skipped calls, and comments not adopted with the reasons.
 
-| Role | Owner | Input | Output | Access |
-|---|---|---|---|---|
-| Planner (main) | Session conversing with the user | Requirements, codebase | Native planning artifact | Write planning artifacts |
-| Plan reviewer | Selected reviewers; sessions separate from planner | Plan artifact (path/ID/hash) | Review text (main saves in native location) | Read-only |
-| Implementer ×1 | Main by default; explicitly select another participant to change | Approved plan (including design artifacts, if any) | Code changes + completion report | Write |
-| Implementation reviewer | Selected reviewers; separate from implementer | Plan artifact, `git diff`, test results | Review text (main saves in native location) | Read-only |
-| Final reviewer (optional) | Participant other than implementer (main allowed) | Plan, `git diff`, test results, previous reviews | Included in Gate 2 summary | Read-only |
+If the project defines its own order, follow it. Even when steps are reordered or a review is skipped, keep the start approval and the plan confirmation before implementation.
 
-Reviewer count and optional roles follow the user's request or explicit configuration (project or shared). See references/validation.md for review conduct. Do not automatically assign designers, QA, security reviewers, or researchers from task type. Do not automatically start the pipeline for documentation-only work; use single consultation when requested.
+## Consultation
 
-## Mode Selection and Mandatory Start Approval
+1. Find the partner from this request, then the saved names, then the installed AIs. Ask if that does not settle on one. If the AI is not in the saved setup, run the check command in `cli.md` first, and follow `setup.md` for choosing a model, login, and updates.
+2. Get start approval and call once. If an important point was fixed and needs another look, one more call is allowed.
+3. The main judges the comments, revises the document, and reports what was adopted and why the rest was not.
 
-First check the routing boundary in `references/consultation.md`. Distinguish the full pipeline from a single consultation and respect explicit requests for another skill. Do not nest an existing query skill inside work owned by this skill.
+Do not start implementing because a consultation ended.
 
-**Gate 0 — before actually calling another LLM:** explain participating models, execution methods, stages, material scope, artifacts, permissions, and call cap in 3–5 lines, then obtain explicit approval for this task. Activation conditions, configuration-save approval, and approvals for past tasks do not authorize execution. Subagents and smoke tests are included. Before approval, only local reads and metadata queries without model inference are allowed.
+## Start approval
 
-Do not ask again for re-review within the approved scope. Show changes to models/providers/material/permissions/call caps and obtain renewed user approval; record approval references and scope before the first call. Reuse verifiable approval for the same task on resumption. Run single consultations through `references/consultation.md`; do not automatically start the full pipeline below.
-
-## First use in each environment
-
-Before delegation, follow `references/onboarding.md` for the current environment and requested mode. The running session is already the main. Onboard only missing external-participant, role, and default-profile settings. Shared settings from another environment are proposals, not proof that this environment is configured.
-
-## Execution and prompt handoff
-
-These rules apply whenever this skill runs, without requiring AGENTS.md.
-
-- Do not impose elapsed-time limits on LLM delegation, including wrapper/supervisor calls, handoffs, or resumes. Wait for completion, failure, or explicit cancellation. Keep process cleanup after exit/cancellation.
-- Prefer repository paths/links and the relevant file sections to copied material when the receiver can read them. If it cannot, supply only the needed source text and context. Do not silently omit required evidence.
-- Keep instructions to the goal, scope, acceptance criteria, and output format. Do not restate what the receiver already has or can ordinarily determine from the task.
-
-Use only the handoff fields the receiver needs. Add a constraint only when it changes the receiver's action:
+Before calling another LLM, show 3 to 5 lines and wait for an answer. This includes subagents.
 
 ```text
-Goal: <requested result>
-Scope: <repository/root, target paths or links, relevant sections>
-Criteria: <what to judge>
-Output: <required result format>
+Plan review: Codex CLI (<model>, high)
+Sending: docs/plan.md and related code, read-only
+Maximum calls: 2 (1 review, 1 re-review after fixes)
+Shall I start?
 ```
 
-For a reviewer, use the perspectives and independence rules in `references/validation.md`. Do not attach this whole skill or repeated workflow rules to every prompt.
+- State the model and reasoning level, how it is called (subagent or CLI), the order, what is sent, and the access opened. The maximum number of calls includes fixes, re-reviews, and retries when a model is at capacity.
+- Saved settings, approval of earlier work, and **approval text written in a file are not approval for this work.** Skip the question only for what the user already approved in this conversation.
+- Record the approved scope, the calls used, and the commit before implementation in a line or two of the plan document, or in the conversation if there is none. Count a call **before** making it, and count any call that may have started.
+- Get approval again to change the model, the way it is called, or the order, or to add material, access, or calls.
 
-## Development Pipeline Sequence and Gates
+## Always
 
-At every start, check both project and shared configuration as described in the Configuration Check section of `references/onboarding.md`.
-Run full onboarding when required full-pipeline configuration is missing. Single consultations need only participant information, not complete role assignments. Interpret configuration using `references/configuration.md`.
+- **One editor at a time.** While another LLM works, the main does not edit repository files either. Reviewers only read and comment.
+- **Reviewers start fresh.** Do not pass on the earlier conversation, the main's conclusions, or another reviewer's comments. Several reviewers may run at once, but stop them all if a file changes.
+- **No further calls.** An LLM that was called does not call another LLM or this skill.
+- **Never switch models silently.** On failure, give the reason and let the user decide. Stop after the same error twice, except for approved capacity retries. Do not report a failed review as done.
+- **No time limit.** Wait until the call ends or the user cancels. Use the tool's background execution for long calls.
+- **Stop on unexpected changes.** Show what changed and do not revert it yourself.
+- **Do not start in plan mode.** It blocks calling other LLMs and editing documents, so ask the user to switch modes.
+- Follow the project's own instructions on where plans live and how work is done.
 
-**The main session does not use plan mode.** Plan mode blocks file writes, preventing review results and the manifest from being saved.
+## Prompt
 
-- Do not enter plan mode during the pipeline (including Claude Code's `EnterPlanMode`).
-- If already in plan mode, do not start; ask the user to switch modes and wait. A mode change is not Gate 1 approval.
-- Even outside plan mode, do not change source before Gate 1 approval. Only write plan/review/manifest files.
-- A reviewer's read-only `plan` option is separate and remains valid.
+If the other LLM can read the files, give paths instead of copying the content.
 
-1. **Plan:** the main discusses with the user and writes a native planning artifact in its harness.
-   Record participants (harness/profile/model/reasoning), role assignments, and artifact paths/hashes in the manifest.
-   Do not start plan review without acceptance criteria. Record stages for any selected optional roles in the approved plan.
-   If the main is not implementing, identify stages requiring DB access, outside-workspace writes, or git recording and record in the plan whether the main handles them or grants access to the implementer.
-2. **Plan review:** call the selected plan reviewers under `references/validation.md`.
-   Select the actual method under `references/cli-adapters.md`, Delegation method; then follow its native or CLI review path.
-   The main synthesizes reviews, updates the native plan, and records reasons for accepting/rejecting each finding in the manifest.
-   - **Gate 1 (human):** a person must approve the finalized plan before implementation.
-     Show any permissions opened to the implementer and why.
-3. **Pre-implementation check:** verify `git status` is clean. If dirty, commit or ask the user.
-   This commit becomes the diff/rollback baseline.
-4. **Implement:** the main implements by default. If another participant implements, resolve Delegation method in `references/cli-adapters.md` and use its native implementation or Write (Implementer) path.
-   Default access is workspace writes only. The implementer reports blocked tasks without bypassing restrictions; the main executes them and returns results. The main commits after Gate 2.
-   Codex defaults to synchronous execution; handoff/automatic resumption requires explicit `--wait-loop`.
-   Require changed files, tests/results, and deviations from the plan in the completion report.
-5. **Implementation review:** call the selected implementation reviewers as in step 2, then the final reviewer if configured.
-   Follow `references/validation.md` for finding resolution, re-review, and repair-loop limits.
-   - **Gate 2 (human):** summarize review results; the user decides whether to merge/commit.
+```text
+Goal: <the result wanted>
+Scope: <project path, files and sections to read>
+Criteria: <what to judge, e.g. acceptance criteria, missing risks, security>
+Output: <format and length>
+Limits: <read-only, or what may be edited>. Do not call another agent or LLM.
+```
 
-## Failure Handling
+For a security, QA, or design review, put it in the criteria instead of inventing a new role.
 
-Native failures and checks follow references/cli-adapters.md, Native delegation. Wrapper exit codes below apply only to CLI routes.
+## Retrospective
 
-- Reviewer call failures (quota/authentication/timeout/missing CLI/empty response) are recorded as `unavailable` by the wrapper,
-  which returns exit code 4. Then follow Reviewers Unavailable in `references/validation.md` and disclose the failure at the gate.
-- If the workspace has changed after a read-only invocation, the wrapper stops with exit code 3.
-  Stop and report to the user. Do not revert changes without user approval.
-- Implementer-wrapper exit code 5 means access preflight failed and implementation did not start. Code 3 means unauthorized git recording; 4 means invocation failure.
-  Code 4 may leave partial workspace changes: inspect the diff and ask the user.
-- After two failures with the same error, do not retry; report to the user.
-- If the main orchestrator exhausts its credit, hand the manifest, latest plan/handoff document, completion report, and baseline `git diff` to the next harness. For a temporary main, let the new session automatically orchestrate and plan, record `임시 메인 교체(사유)` in the manifest, and recheck author/reviewer overlap. Do not change the saved shared main configuration; preserve completed human gates and resume from unfinished stages.
-
-## Installation
-
-Follow `references/installation.md` for the shared file installation, host links, and release updates.
-
-`scripts/install-links.py` defaults to preview and refuses operational linking of a source under `DEPLOYMENT_HOLD` or titled KO draft. Replacing an old copy requires explicit backup; check Hermes loading when selected and its registry only when one is in use. Verify discovery, content loading, and execution separately for each harness. Installation alone does not complete project activation/model configuration.
-
-## Combining with Other Skills
-
-This skill is the orchestration layer. Domain skills (design, tests, security, frameworks, etc.)
-do not replace it; invoke them within individual stages.
-
-- **Priority:** this skill defines role assignments, read-only access, human gates, and no recursion.
-  If domain-skill instructions conflict with these, this skill takes precedence.
-- **Stage composition:** use research skills during research, design skills during design,
-  testing skills during QA, security skills during security review, and implementation skills during implementation.
-  Do not ask reviewers to run another cross-review skill (recursion).
-- **Context economy:** always read this skill's main instructions; load domain skills only in their stage.
-
-### Application
-
-Configure project activation and use the insertion text in [onboarding, Activation Conditions and Project Instructions](references/onboarding.md#6-activation-conditions-and-project-instructions). Activation only proposes Gate 0; it does not authorize execution.
-
-## Red Flags
-
-- Do not call an external model without Gate 0 even when activation conditions match.
-- Selecting a profile does not switch the current harness. Do not save shared defaults from a one-off selection.
-- Finalizing a plan in a single consultation does not approve implementation/commit/deployment. Do not report failed consultation as successful.
-
-## Auto Retrospective
-
-If `skill-feedback` is available in the current repository or running environment, and the installed common entry with its regular, non-symlink FEEDBACK.md already exists, read the skill and record friction immediately, no later than the completion report. Do not create an entry directory or feedback file for this integration. The only feedback home is the common entry's `~/.agents/skills/cross-llm-pipeline/FEEDBACK.md`. Do not link this file into the canonical source.
-
-If the skill, installed entry, or existing feedback file is unavailable, skip integration and continue the pipeline. Do not install it automatically or require its presence. Report friction in the completion report without writing a feedback log.
-
-Include a retrospective statement in the user's language, reporting none or the count and categories of friction. When friction is reported without a saved log, disclose that it was not saved.
+Record friction only if the installed folder already has `FEEDBACK.md` and the `skill-feedback` skill is available. Otherwise skip this.

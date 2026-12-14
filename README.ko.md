@@ -2,121 +2,160 @@
 
 [English](README.md) | 한국어
 
-## 스킬 소개
+**지금 쓰는 AI 코딩 도구 안에서 다른 AI에게 검토나 구현을 맡기는 스킬입니다.**
 
-여러 LLM으로 계획을 검토하거나 개발 작업을 진행한다. 사용 중인 세션이 작업을 조율하고 계획을 작성한다. 다른 모델은 독립적으로 검토하거나 승인된 계획을 구현한다.
+Claude Code에서 작업하다가 Codex에게 계획 검토를 받고, Gemini의 의견을 듣고, 다시 Claude로 마무리할 수 있습니다. 창을 오가며 내용을 복사할 필요가 없습니다.
 
-기존 산출물을 검토하고 완성하려면 단건 협의를 선택한다. 계획·계획 검토·구현·구현 검토가 필요하면 전체 파이프라인을 선택한다. 워크플로와 승인 게이트는 [SKILL 본문](SKILL.md)을 따른다.
+```text
+나      이 계획을 Codex와 상의해서 확정해줘.
 
-CLI 어댑터는 Claude Code·Codex·Antigravity CLI·Hermes를 지원한다. 외부 CLI 참가자는 해당 CLI가 설치되어 있고 선택한 모델을 사용할 수 있어야 한다. 읽기 전용 요청과 git 검사는 완전한 격리를 제공하지 않는다. 권한 한계는 [CLI 어댑터](references/cli-adapters.md)를 확인한다.
+Claude  Codex(GPT-6.3 Astra, high)에게 docs/plan.md 검토를 한 번 맡기겠습니다.
+        Codex는 읽기만 하고, 계획은 제가 고칩니다. 진행할까요?
 
-현재 환경에서 위임하는 방식은 [네이티브·CLI 선택](references/cli-adapters.md#delegation-method)을 확인한다.
+나      응.
 
-## 설치법
-
-### 준비 사항
-
-POSIX 환경에서 Python 3.9 이상을 사용한다. 사용할 코딩 앱은 별도로 설치한다. Hermes를 연결하려면 기존 프로필과 설치기를 실행할 Python 환경의 PyYAML이 필요하다.
-
-설치기는 영문 스킬 파일과 두 언어의 README를 `~/.agents/skills/cross-llm-pipeline/`에 배치한다. Codex는 그 폴더를 직접 발견하고 Claude·선택한 Hermes 프로필은 그 폴더에 연결한다. 설치 과정에서 로그인하거나 모델을 호출하지 않는다.
-
-### 릴리스 받기
-
-태그 릴리스를 내려받아 압축을 풀거나 설치 폴더 밖에 독립 저장소를 복제한다. v0.7.0 릴리스를 복제한다:
-
-```bash
-git clone --branch v0.7.0 "https://github.com/transoverdrive/cross-llm-pipeline.git" "$HOME/.local/share/cross-llm-pipeline/source"
-cd "$HOME/.local/share/cross-llm-pipeline/source"
+Claude  Codex가 문제 3건을 지적했습니다.
+        2건은 계획에 반영했고, 1건은 이미 처리된 내용이라 제외했습니다.
 ```
 
-릴리스 압축 파일을 풀었다면 대신 `SKILL.md`와 이 README가 있는 디렉터리로 이동한다. 이 원본 디렉터리와 `~/.agents/skills/cross-llm-pipeline/`은 분리한다.
+## 왜 필요한가요?
 
-### Codex·Claude Code 설치
+AI가 자기가 쓴 계획과 코드를 다시 보면 같은 가정을 반복해 문제를 놓치기 쉽습니다. 다른 AI에게 물어보면 도움이 되지만, 매번 배경을 설명하고 답을 옮겨야 합니다.
 
-대상을 미리 보고 출력을 확인한 뒤 적용한다:
+이 스킬은 그 과정을 대신합니다. **대화하던 AI가 진행을 맡고**, 필요한 파일의 위치와 검토 기준을 다른 AI에게 전달한 뒤 결과를 정리합니다.
+
+## 이런 점이 좋습니다
+
+- **한곳에서 끝납니다.** 계획, 검토, 구현 결과가 모두 지금 대화로 돌아옵니다.
+- **새로운 눈으로 검토합니다.** 검토자는 앞선 대화를 모르는 새 세션에서 파일만 보고 판단합니다.
+- **먼저 물어봅니다.** 어떤 AI에게 무엇을 맡길지 보여주고, 승인받은 뒤에만 호출합니다.
+- **한 번에 한 AI만 코드를 고칩니다.** 검토 중에 저장소 파일이 바뀌면 멈추고 알립니다.
+- **쓰던 계정을 그대로 씁니다.** 이미 로그인한 CLI를 사용하므로 이 스킬을 위해 API 키를 따로 넣지 않습니다.
+
+## 언제 쓰나요?
+
+| 하고 싶은 일 | 이렇게 말하세요 |
+|---|---|
+| 계획이나 문서에 다른 의견 듣기 | "이 설계를 Gemini와 상의해줘" |
+| 내 작업을 다른 AI에게 검토받기 | "파이프라인으로 로그인 기능을 만들어줘" |
+| 구현을 다른 AI에게 맡기기 | "계획은 네가 세우고 구현은 Codex에 맡겨줘" |
+| 나만의 순서로 진행하기 | "Codex가 초안을 쓰고, 네가 고친 뒤, Gemini가 마지막에 검토해줘" |
+
+한 줄 수정이나 간단한 질문에는 쓰지 않는 편이 빠릅니다.
+
+## 지원 도구
+
+Claude Code, Codex, Antigravity CLI(Gemini), Hermes Agent
+
+이 중 하나에서 대화를 시작하고 나머지를 불러 씁니다. 불러 쓸 도구는 CLI가 설치되어 있고 로그인되어 있어야 합니다. Antigravity CLI에서 대화를 시작하려면 1.5.16 이상이 필요합니다.
+
+## 시작하기
+
+### 1. 설치
+
+Python 3.9 이상이 필요합니다. 구현을 맡기려면 프로젝트가 git 저장소여야 합니다. git 저장소가 아니어도 검토는 받을 수 있지만 파일 변경을 확인하지 못합니다.
 
 ```bash
-python3 scripts/install-links.py --host codex --host claude
-python3 scripts/install-links.py --host codex --host claude --apply
+git clone https://github.com/transoverdrive/cross-llm-pipeline.git
+cd cross-llm-pipeline
+python3 scripts/install.py --host claude --host codex
 ```
 
-사용할 앱만 선택한다. 기존 설치본이나 충돌하는 경로가 있으면 아래의 백업 보존 업데이트 명령을 사용한다.
+먼저 바뀔 내용만 보여줍니다. 확인한 뒤 끝에 `--apply`를 붙여 다시 실행하면 설치됩니다. `--host`에는 대화를 시작할 도구를 적습니다. `claude`, `codex`, `antigravity`, `hermes` 중에서 고르세요.
 
-### Hermes도 연결
+<details>
+<summary>Hermes 연결, 업데이트</summary>
 
-설치기를 실행할 Python에 PyYAML이 없다면 외부 원본 디렉터리에서 격리 환경을 만든다:
+- **Hermes:** `--host hermes --hermes-profile <프로필>`을 추가합니다. 스킬은 프로필 폴더 안의 `skill-set` 폴더에 연결됩니다. 그 프로필의 `config.yaml`에서 `skills.external_dirs`에 `skill-set`이 있는지 확인하세요.
+- **업데이트:** `git pull` 뒤 같은 명령에 `--replace-with-backup --apply`를 붙입니다. 기존 설치본은 백업됩니다.
 
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install PyYAML
+</details>
+
+### 2. 프로젝트 설정
+
+설정은 프로젝트마다 합니다. 상의만 할 때는 건너뛰어도 됩니다. 프로젝트에서 새 대화를 열고 이렇게 말하세요.
+
+```text
+cross-llm-pipeline을 설정해줘.
 ```
 
-세 앱과 기존 Hermes 기본 프로필을 연결하려면 실행한다:
+질문은 두 가지입니다.
 
-```bash
-python3 scripts/install-links.py --host codex --host claude --host hermes --hermes-profile default
-python3 scripts/install-links.py --host codex --host claude --host hermes --hermes-profile default --apply
-```
+1. **이 프로젝트에서는 어떻게 쓸까요?** 상의만, 검토받기, 구현 맡기기 중에서 고르거나 원하는 순서를 직접 설명합니다.
+2. **이 구성으로 할까요?** 사용할 수 있는 AI와 모델을 확인해 추천 구성을 보여줍니다. 바꿀 부분만 말하면 됩니다.
 
-이름 있는 프로필은 `default`를 기존 프로필 이름으로 바꾼다. 여러 프로필을 연결할 때는 `--hermes-profile`을 반복한다. Hermes가 선택한 프로필의 `skill-set` 디렉터리를 읽어야 하며 [Hermes 로딩 설정](references/installation.md)을 따른다. 설치기는 이 설정을 확인하며 설정을 바꾸거나 프로필을 생성하지 않는다.
+구성을 정하면 사용할 AI가 설치되고 로그인되어 있는지, 업데이트가 필요한지 확인하고 고른 도구·모델·추론 수준 조합마다 짧은 시험 호출을 한 번씩 합니다. 문제가 있으면 해결 방법을 알려줍니다. 업데이트와 로그인은 직접 결정합니다.
 
-### 업데이트·확인
-
-외부 원본 디렉터리에서 선택한 새 릴리스를 받는다. 그 디렉터리에서 같은 앱·프로필 선택으로 미리보기와 업데이트를 수행한다. Codex·Claude Code 예시:
-
-```bash
-python3 scripts/install-links.py --host codex --host claude
-python3 scripts/install-links.py --host codex --host claude --replace-with-backup --apply
-python3 scripts/install-links.py --host codex --host claude --check
-```
-
-Hermes 링크도 갱신할 때는 위 Hermes 옵션을 포함한다. 교체 시 스킬 검색 경로 밖에 백업을 두고 설치된 `FEEDBACK.md`를 보존한다.
-
-`--check`는 설치 파일 해시와 링크 대상을 확인한다. 앱의 새 세션을 열어 스킬이 보이는지 확인한다. 파일 검사만으로 실제 로딩이 확인되지는 않는다. 최초 모델·역할 설정은 [온보딩](references/onboarding.md)을 따른다. 백업 위치·선택적 원장 연동·실패 롤백은 [설치 참조](references/installation.md)를 확인한다.
+두 답변 모두 그 프로젝트의 `AGENTS.md`에 저장되므로, 프로젝트마다 다르게 쓸 수 있습니다. 같은 프로젝트를 다른 도구에서 처음 열면 두 번째 질문만 다시 합니다.
 
 ## 사용법
 
-설치 후 스킬을 읽는 앱에서 프로젝트를 열고 스킬 이름으로 요청한다.
+설정한 뒤에는 평소처럼 대화하면서 요청하면 됩니다. 외울 명령어는 없습니다.
+
+### 다른 AI와 상의하기
 
 ```text
-cross-llm-pipeline으로 <등록한 참가자>와 상의해서 docs/plan.md를 확정해주세요.
+docs/plan.md를 Codex와 상의해서 확정해줘.
+보안 관점에서 빠진 것이 없는지 봐달라고 해.
 ```
+
+1. 어떤 모델에게 무엇을 보낼지 확인하고 승인합니다.
+2. 다른 AI가 새 세션에서 문서를 검토합니다.
+3. 대화 중인 AI가 의견을 판단해 문서를 고치고, 반영하지 않은 의견과 이유를 알려줍니다.
+
+코드 구현은 시작하지 않습니다.
+
+### 기능 하나를 끝까지 진행하기
 
 ```text
-cross-llm-pipeline으로 이 기능을 계획하고 구현해주세요.
+cross-llm-pipeline으로 비밀번호 재설정 기능을 만들어줘.
 ```
 
-각 환경에서 처음 실행하면 스킬이 [온보딩](references/onboarding.md)을 안내한다. 단건 협의에는 참가자 설정이 필요하며 전체 파이프라인은 역할 배정을 추가한다.
+| 순서 | 하는 일 | 내가 할 일 |
+|---|---|---|
+| 1. 계획 | 대화 중인 AI가 계획과 완료 기준을 정리합니다. | 원하는 점을 말합니다. |
+| 2. 시작 승인 | 부를 AI, 순서, 권한, 최대 호출 횟수를 보여줍니다. | **승인합니다.** |
+| 3. 계획 검토 | 다른 AI가 검토하고, 대화 중인 AI가 계획을 고칩니다. | **계획을 확정합니다.** |
+| 4. 구현 | 정해 둔 AI 하나가 코드를 작성합니다. | 기다립니다. |
+| 5. 코드 검토 | 구현과 분리된 세션이 변경 내용과 테스트 결과를 봅니다. | 기다립니다. |
+| 6. 마무리 | 결과와 남은 문제를 요약합니다. | **결과를 확인합니다.** |
 
-다른 LLM을 호출하기 전에 조율하는 세션이 워크플로를 설명하고 사용자 승인을 받는다. 설정된 발동 조건만으로 모델 호출을 승인하지 않는다. [시작 승인](references/consultation.md)을 따른다.
+### 이번에만 다르게 하기
 
-참가자 이름·별칭·저장된 워크플로 프로필은 [설정 계약](references/configuration.md)을 확인한다. 이름은 등록한 모델로 해석되어야 한다. 온보딩을 다시 요청한다. 예를 들어 `파이프라인 재설정`이라고 말할 수 있다.
+말로 덧붙이면 저장된 설정은 그대로 두고 이번 작업에만 적용합니다.
 
-특정 프로젝트 변경에서 워크플로를 자동 제안하게 하려면 온보딩에서 프로젝트 발동 조건을 설정한다. [프로젝트 지침](references/onboarding.md)을 따른다.
+```text
+이번에는 구현을 Codex에 맡겨줘.
+코드 검토는 Gemini도 함께 해줘.
+계획 검토는 건너뛰어줘.
+```
 
-위임한 LLM 작업에는 경과 시간 제한이 없으며 명시적으로 취소할 수 있다. 취소 동작과 입력 제한은 [실행 경계](references/cli-adapters.md)를 확인한다.
+### 설정 확인하고 바꾸기
 
-## 저장소 구성 안내
+```text
+지금 파이프라인 설정을 보여줘.
+파이프라인 재설정
+```
 
-아래 경로는 영문 정본 스킬 디렉터리 기준이다.
+프로젝트의 `AGENTS.md`에서 `cross-llm-pipeline` 부분을 직접 고쳐도 됩니다.
 
-| 경로 | 역할 |
+### 문제가 생겼을 때
+
+| 상황 | 이렇게 됩니다 |
 |---|---|
-| [README.md](README.md) | 영문 소개·설치·사용 안내 |
-| [README.ko.md](README.ko.md) | 국문 소개·설치·사용 안내 |
-| SKILL.md | 진입 지침·역할·워크플로·승인 게이트·프롬프트 인계 |
-| references/onboarding.md | 첫 실행 설정·프로젝트 발동 조건 |
-| references/configuration.md | 참가자·별칭·프로필·환경 설정 |
-| references/consultation.md | 단건 협의·시작 승인 |
-| references/installation.md | 공용 파일 설치·하네스 링크·업데이트 |
-| references/cli-adapters.md | CLI 호출·권한 한계 |
-| references/validation.md | 검증 기준·독립성·폴백 |
-| references/artifacts.md | 계획·검토 기록 |
-| scripts/check-auth.py | 원문을 노출하지 않는 CLI 인증 상태 확인 |
-| scripts/install-links.py | 설치 미리보기·파일 배포·하네스 링크·확인 |
-| scripts/run-reviewer.sh | 리뷰어 호출 래퍼 |
-| scripts/reviewer-runner.py | 리뷰어 입력 검사·프로세스 정리 |
-| scripts/run-implementer.sh | 구현자 호출 래퍼 |
-| scripts/codex-wait-loop.py | Codex 실행·선택적 핸드오프·재개 |
-| evals/evals.json | 평가 시나리오 |
+| 로그인이 풀렸거나 사용량이 다 됐을 때 | 실패한 이유를 알리고, 다른 모델로 바꿀지 묻습니다. 마음대로 바꾸지 않습니다. |
+| 검토 중에 파일이 바뀌었을 때 | 멈추고 바뀐 내용을 보여줍니다. 임의로 되돌리지 않습니다. |
+| 작업을 그만두고 싶을 때 | 도구의 중단 버튼이나 Esc를 누르세요. 그때까지 바뀐 파일은 남아 있습니다. |
+
+## 알아두세요
+
+- 다른 AI를 부르면 해당 서비스의 사용량이 듭니다. 시작 전에 최대 호출 횟수를 보여줍니다.
+- 검토에 필요한 파일 내용이 해당 AI 서비스로 전달됩니다.
+- 검토자에게는 읽기 전용으로 요청하고 파일 변경을 확인하지만, **완전히 격리된 환경은 아닙니다.** git에서 제외한 파일이나 저장소 밖의 변경은 감지하지 못합니다.
+- 구현자의 네트워크, 폴더, git 권한을 하나씩 제한하는 기능은 Codex에서만 지원하며, Codex에 연결해 둔 MCP 서버에는 적용되지 않습니다. 네트워크를 열면 외부 인터넷도 함께 열립니다.
+
+더 자세한 내용은 [작업 순서와 규칙](SKILL.md), [설정](references/setup.md), [CLI와 권한](references/cli.md)에서 볼 수 있습니다.
+
+## 라이선스
+
+[MIT](LICENSE)
