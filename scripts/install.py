@@ -144,12 +144,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     p.add_argument('--host', action='append', required=True, choices=('claude', 'codex', 'antigravity', 'hermes'),
                    help='a tool you start conversations in; repeat for more')
-    p.add_argument('--hermes-profile', action='append', default=[], help='with --host hermes; "default" is allowed')
+    p.add_argument('--hermes-profile', action='append', default=[],
+                   help='with --host hermes; repeat for more (default: the "default" profile, ~/.hermes)')
     p.add_argument('--apply', action='store_true', help='make the changes')
     p.add_argument('--replace-with-backup', action='store_true', help='allow replacing existing files; they are backed up')
     a = p.parse_args()
-    if bool(a.hermes_profile) != ('hermes' in a.host):
-        p.error('--host hermes and --hermes-profile go together')
+    if a.hermes_profile and 'hermes' not in a.host:
+        p.error('--hermes-profile needs --host hermes')
+    if 'hermes' in a.host and not a.hermes_profile:
+        a.hermes_profile = ['default']
     source, home = Path(__file__).resolve().parents[1], Path.home().resolve()
     backup = home / '.local/state' / NAME / 'backups' / uuid.uuid4().hex
     try:
@@ -157,7 +160,9 @@ def main():
         for action, path, target in steps:
             print('%-8s %s%s' % (action, path, ' -> %s' % target if target else ''))
         if 'hermes' in a.host:
-            print('Check that skills.external_dirs lists skill-set in the config.yaml of each Hermes profile.')
+            for profile in dict.fromkeys(a.hermes_profile):
+                folder = home / '.hermes' if profile == 'default' else home / '.hermes/profiles' / profile
+                print('Hermes finds the skill only if skills.external_dirs in %s lists skill-set.' % (folder / 'config.yaml'))
         if 'antigravity' in a.host:
             try:
                 version = runner.find_cli('agy')[1]

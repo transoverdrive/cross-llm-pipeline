@@ -55,21 +55,30 @@ Claude Code, Codex, Antigravity CLI(Gemini), Hermes Agent
 
 Python 3.9 이상이 필요합니다. 구현을 맡기려면 프로젝트가 git 저장소여야 합니다. git 저장소가 아니어도 검토는 받을 수 있지만 파일 변경을 확인하지 못합니다.
 
-```bash
-git clone https://github.com/transoverdrive/cross-llm-pipeline.git
-cd cross-llm-pipeline
-python3 scripts/install.py --host claude --host codex
+사용하는 AI 도구(Claude Code, Codex, Antigravity CLI, Hermes Agent)에 아래 요청을 붙여 넣으세요. 이미 설치했다면 같은 요청으로 업데이트됩니다.
+
+```text
+https://github.com/transoverdrive/cross-llm-pipeline 의 cross-llm-pipeline
+스킬을 설치하거나 업데이트해줘.
+
+1. python3가 3.9 이상인지, git이 있는지 확인해. 저장소는 새 임시 폴더에 복제해.
+2. claude, codex, agy, hermes 중 무엇이 설치되어 있는지 보고, 내가 어느 도구에서
+   대화를 시작하는지 물어봐.
+3. 복제한 폴더에서 python3 scripts/install.py를 실행해. 고른 도구마다 --host
+   (claude, codex, antigravity, hermes)를 붙여. 이 단계는 바뀔 내용만 보여주니
+   나에게 설명해.
+4. 내가 승인하면 같은 명령에 --apply를 붙여 실행해. 기존 파일이 막고 있다고
+   나오면 --replace-with-backup도 붙이고, 백업 위치를 알려줘.
+5. 연결한 Hermes 프로필마다 config.yaml의 skills.external_dirs에 그 프로필의 skill-set
+   폴더가 들어 있는지 확인해. 없으면 바꿀 내용을 보여주고, 내가 승인할 때만 고쳐.
+6. 임시 폴더를 지우고, 무엇을 설치했는지 알려줘.
+
+모델 호출, 로그인, 그 밖의 설정 변경은 하지 마.
 ```
 
-먼저 바뀔 내용만 보여줍니다. 확인한 뒤 끝에 `--apply`를 붙여 다시 실행하면 설치됩니다. `--host`에는 대화를 시작할 도구를 적습니다. `claude`, `codex`, `antigravity`, `hermes` 중에서 고르세요.
+끝나면 도구가 스킬을 찾도록 새 대화를 여세요.
 
-<details>
-<summary>Hermes 연결, 업데이트</summary>
-
-- **Hermes:** `--host hermes --hermes-profile <프로필>`을 추가합니다. 스킬은 프로필 폴더 안의 `skill-set` 폴더에 연결됩니다. 그 프로필의 `config.yaml`에서 `skills.external_dirs`에 `skill-set`이 있는지 확인하세요.
-- **업데이트:** `git pull` 뒤 같은 명령에 `--replace-with-backup --apply`를 붙입니다. 기존 설치본은 백업됩니다.
-
-</details>
+대화를 시작할 도구만 고르면 됩니다. 다른 도구에서 불러 쓰기만 하는 도구에는 설치할 것이 없습니다. Hermes는 기본 프로필(`~/.hermes`)에 연결됩니다. 다른 프로필에서도 쓰려면 요청 끝에 "Hermes 프로필 work에도 연결해줘."처럼 덧붙이세요.
 
 ### 2. 프로젝트 설정
 

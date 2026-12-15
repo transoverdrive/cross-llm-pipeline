@@ -55,21 +55,33 @@ Start the conversation in one of them and call the others from there. The tools 
 
 You need Python 3.9 or later. To hand off implementation, the project must be a git repository. Reviews also work without git, but file changes cannot be checked.
 
-```bash
-git clone https://github.com/transoverdrive/cross-llm-pipeline.git
-cd cross-llm-pipeline
-python3 scripts/install.py --host claude --host codex
+Paste this into the AI tool you use (Claude Code, Codex, Antigravity CLI, or Hermes Agent). The same request also updates an existing installation.
+
+```text
+Install or update the cross-llm-pipeline skill from
+https://github.com/transoverdrive/cross-llm-pipeline.
+
+1. Check that python3 is 3.9 or later and that git is available.
+   Clone the repository into a new temporary folder.
+2. See which of claude, codex, agy, and hermes are installed, and ask me
+   which of them I start conversations in.
+3. In the cloned folder, run python3 scripts/install.py with one --host for
+   each chosen tool (claude, codex, antigravity, hermes). This only shows the
+   changes. Explain them to me.
+4. When I approve, run the same command with --apply. If it said existing
+   files are in the way, also add --replace-with-backup and tell me where the
+   backup is.
+5. For each linked Hermes profile, check that skills.external_dirs in its config.yaml
+   includes that profile's skill-set folder. If it does not, show me the change
+   and make it only if I approve.
+6. Delete the temporary folder and tell me what was installed.
+
+Do not call any models, log in, or change any other settings.
 ```
 
-This only shows what would change. To install, run it again with `--apply` at the end. `--host` is the tool you start conversations in: `claude`, `codex`, `antigravity`, or `hermes`.
+When it is done, open a new conversation so the tool finds the skill.
 
-<details>
-<summary>Hermes, updates</summary>
-
-- **Hermes:** add `--host hermes --hermes-profile <profile>`. The skill is linked into the `skill-set` folder of that profile. Check that `skills.external_dirs` in the profile's `config.yaml` lists `skill-set`.
-- **Updates:** after `git pull`, run the same command with `--replace-with-backup --apply`. Your current installation is backed up.
-
-</details>
+You only need to choose the tools you start conversations in. A tool you only call from another one needs nothing installed. Hermes is linked to its default profile (`~/.hermes`). To use the skill in another profile, add something like "Also link the Hermes profile work." to the request.
 
 ### 2. Set up your project
 
