@@ -16,6 +16,7 @@ if sys.version_info < (3, 9):
 import argparse
 import difflib
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import urllib.request
 
 CLIS = ('claude', 'codex', 'agy', 'hermes', 'opencode')
 CODEX_APPS = tuple(root + '/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
@@ -35,19 +37,27 @@ QUICK, SHORT, LONG = 300, 60, 1800
 AGY_NOTE = ('\n\nDo not run shell commands; they are refused here and end the answer early. Use file tools only. '
             'If a command is needed, name it in your answer.\n')
 HERMES_NOTE = '\n\nThis is a read-only review. Do not create, edit, or delete any file.\n'
+# Project config is off for an OpenCode review (its plugins run code), which also stops AGENTS.md from being sent.
+OPENCODE_NOTE = '\n\nRead AGENTS.md at the project root first if it exists. The only shell commands allowed are: %s.\n'
 # OpenCode agents defined for each call. A project's opencode.json can loosen the built-in plan agent, not these.
-GIT_READ = ('git diff', 'git diff *', 'git log', 'git log *', 'git show', 'git show *', 'git status', 'git status *')
+# Exact commands only. A pattern with * also matches quoted or escaped options (--out''put=...) and redirection.
+GIT_READ = ('git diff', 'git diff --stat', 'git diff HEAD', 'git diff HEAD --stat', 'git diff --cached', 'git diff --cached --stat',
+            'git status', 'git status --short', 'git log --oneline -20', 'git show HEAD', 'git show --stat HEAD')
 OPENCODE_AGENTS = {
     'clp-review': {'mode': 'primary', 'description': 'cross-llm-pipeline read-only review', 'permission': dict(
-        {'*': 'deny', 'external_directory': 'deny'}, **dict.fromkeys(('read', 'grep', 'glob', 'list'), 'allow'),
+        {'*': 'deny', 'external_directory': 'deny'}, **dict.fromkeys(('grep', 'glob', 'list'), 'allow'),
+        # OpenCode asks before reading .env files by default; a plain allow would drop that. grep skips git-ignored files.
+        read={'*': 'allow', '*.env': 'deny', '*.env.*': 'deny', '*.env.example': 'allow'},
         shell=dict({'*': 'deny'}, **dict.fromkeys(GIT_READ, 'allow')))},
     'clp-implement': {'mode': 'primary', 'description': 'cross-llm-pipeline implementation',
                       'permission': dict.fromkeys(('external_directory', 'subagent', 'question'), 'deny')}}
 SECRET = re.compile(r'sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
                     r'|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}')
+KEY_BLOCK = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)')
 EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 VERSION = re.compile(r'\d+(?:\.\d+)+')
 BAD_JSON = (ValueError, KeyError, TypeError, AttributeError)
+OPENCODE_RELEASES = 'https://api.github.com/repos/anomalyco/opencode/releases/latest'
 
 
 class Stop(Exception):
@@ -178,7 +188,7 @@ def opencode_models():
     try:
         with open(os.path.expanduser('~/.cache/opencode/models.json'), encoding='utf-8') as f:
             data = json.load(f)
-        return {p + '/' + m: ([v for o in info.get('reasoning_options') or [] if o.get('type') == 'effort' for v in o['values']],
+        return {p + '/' + m: ([str(v) for o in info.get('reasoning_options') or [] if o.get('type') == 'effort' and isinstance(o.get('values'), list) for v in o['values']],
                               str(info.get('description') or ''))
                 for p, about in data.items() for m, info in about['models'].items()}
     except (OSError,) + BAD_JSON:
@@ -222,13 +232,19 @@ def check(cli, profile):
         info['models'] = [dict(zip(('id', 'about'), line.split('\t', 1)))
                           for line in query([path, 'models'])[1].splitlines() if re.match(r'[\w.-]+\t', line)]
     elif cli == 'opencode':
-        said = query([path, 'auth', 'list', '--standalone'])
-        info['login'] = 'ok' if re.search(r'(?m)\bstored\s*$', said[1]) else 'required' if said[0] else 'unknown'
+        quiet = dict(os.environ, OPENCODE_DISABLE_PROJECT_CONFIG='1')  # a project's plugins would run code
+        said = query([path, 'auth', 'list', '--standalone'], env=quiet)
+        # A provider line: name, then columns, then "stored". Not a summary such as "No credentials stored".
+        stored = re.search(r'(?mi)^(?!\W*(?:no|0)\b)\W*\w.*?\S {2,}.*\bstored\s*$', said[1])
+        none = re.search(r'(?mi)^\W*(?:no|0)\b.*credential', said[1])
+        read = said[0] and bool(stored or none)  # output in a form not recognised counts as unread
+        info['login'] = 'ok' if stored else 'required' if read else 'unknown'
         # Show OpenCode's own picks: the Go plan's models if its key is stored, otherwise Zen's (free without a key).
         go = bool(re.search(r'(?mi)^\W*OpenCode Go\b.*\bstored\s*$', said[1]))
-        info['opencode_go'] = 'key stored' if go else 'no key'
-        known, shown, info['more'] = opencode_models(), 'opencode-go/' if go else 'opencode/', {}
-        for m in query([path, 'models', '--standalone'])[1].split():
+        info['opencode_go'] = 'key stored' if go else 'no key' if read else 'unknown'
+        shown = ('opencode-go/',) if go else ('opencode/',) if read else ('opencode-go/', 'opencode/')
+        known, info['more'] = opencode_models(), {}
+        for m in query([path, 'models', '--standalone'], env=quiet)[1].split():
             if '/' not in m:
                 continue
             if not m.startswith(shown):
@@ -237,6 +253,14 @@ def check(cli, profile):
             levels, about = known.get(m, ([], ''))
             info['models'].append(dict({'id': m, 'about': about}, **({'reasoning': levels} if levels else {})))
         info['fallback'] = []
+        try:  # OpenCode has no command that only checks for updates
+            req = urllib.request.Request(OPENCODE_RELEASES, headers={'User-Agent': 'cross-llm-pipeline'})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                latest = VERSION.search(str(json.loads(r.read(1 << 20)).get('tag_name') or ''))
+            if latest and version:
+                info['update'] = latest.group() if version_key(latest.group()) > version_key(version) else 'none'
+        except (OSError, http.client.HTTPException) + BAD_JSON:
+            pass
     else:
         model = re.search(r'^Model:\s+(\S+) \((.+)\)\s*$', query([path, 'profile', 'show', profile])[1], re.M)
         if model:
@@ -378,6 +402,8 @@ def read_prompt(path, cli, review):
         raise Stop('The prompt seems to contain a secret. Remove it and try again')
     if cli == 'hermes' and review:
         prompt += HERMES_NOTE
+    if cli == 'opencode' and review:
+        prompt += OPENCODE_NOTE % ', '.join('`%s`' % c for c in GIT_READ)
     if cli == 'agy':
         prompt += AGY_NOTE
         if len(prompt.encode()) > AGY_LIMIT:
@@ -482,9 +508,17 @@ def call(a):
         raise Stop('--model, --prompt-file and --out are required')
     if a.retry_capacity < 1 or (a.retry_capacity > 1 and a.cli != 'codex'):
         raise Stop('--retry-capacity is the most calls to make, 1 or more, and works with Codex only')
+    if a.cli == 'opencode' and '#' in a.model:  # OpenCode's own form: model#level
+        if a.reasoning:
+            raise Stop('Give the reasoning level once, in --reasoning or after # in --model')
+        a.model, a.reasoning = a.model.split('#', 1)
+        if not (a.model and a.reasoning):
+            raise Stop('--model must look like provider/model or provider/model#level')
     if a.cli == 'opencode' and a.reasoning:
         levels = opencode_models().get(a.model, (None,))[0]
-        if levels is not None and a.reasoning not in levels:
+        if levels is None:
+            raise Stop('Cannot check the reasoning levels of %s in OpenCode\'s model cache; leave out --reasoning' % a.model)
+        if a.reasoning not in levels:
             raise Stop('%s takes --reasoning %s' % (a.model, ' or '.join(levels) if levels else 'nothing'))
     prompt = read_prompt(a.prompt_file, a.cli, review)
     out = output_path(a.out, a.prompt_file, dirs)
@@ -540,13 +574,25 @@ def call(a):
 
     env = dict(os.environ, CROSS_LLM_PIPELINE_DEPTH='1', GIT_OPTIONAL_LOCKS='0')
     env.pop('HERMES_KANBAN_TASK', None)  # it would add tools to a reviewer
+    if review:  # git commands a reviewer runs neither start the repository's file monitor program nor fetch missing objects
+        n = env.get('GIT_CONFIG_COUNT', '0')
+        n = int(n) if n.isdigit() else 0
+        env.update({'GIT_CONFIG_COUNT': str(n + 1), 'GIT_CONFIG_KEY_%d' % n: 'core.fsmonitor', 'GIT_CONFIG_VALUE_%d' % n: 'false'},
+                   GIT_NO_LAZY_FETCH='1')
+        if env.get('GIT_CONFIG_PARAMETERS'):  # inherited -c settings come before the pairs above
+            env['GIT_CONFIG_PARAMETERS'] += " 'core.fsmonitor'='false'"
+    if a.cli == 'opencode' and review:
+        env['OPENCODE_DISABLE_PROJECT_CONFIG'] = '1'
     if a.cli == 'opencode':
         try:
             given = json.loads(env.get('OPENCODE_CONFIG_CONTENT') or '{}')
         except ValueError:
             given = {}
         given = given if isinstance(given, dict) else {}
-        given['agent'] = dict(given.get('agent') or {}, **OPENCODE_AGENTS)
+        agents = given.get('agent')
+        given['agent'] = dict(agents if isinstance(agents, dict) else {}, **OPENCODE_AGENTS)
+        if isinstance(given.get('agents'), dict):  # the newer spelling must not redefine these agents either
+            given['agents'] = {k: v for k, v in given['agents'].items() if k not in OPENCODE_AGENTS}
         env['OPENCODE_CONFIG_CONTENT'] = json.dumps(given)
     try:
         reason, answer, error, meta['calls'] = call_model(a, cmd, stdin, unchanged, env=env, cwd=None if review else root)
@@ -566,6 +612,7 @@ def call(a):
         body = 'Status: unavailable (%s)%s\n' % (reason, '' if review else '. Some changes may remain in the working folder')
         for name, part in parts:
             if part.strip():
+                part = EMAIL.sub('<email>', SECRET.sub('<secret>', KEY_BLOCK.sub('<secret>', part)))  # before cutting, so no key is cut short
                 body += '\nLast %s lines:\n\n```\n%s\n```\n' % (name, '\n'.join(part[-8000:].splitlines()[-40:]))
     if diff:
         code = 3
