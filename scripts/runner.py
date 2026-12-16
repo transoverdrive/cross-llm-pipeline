@@ -26,7 +26,7 @@ import subprocess
 import tempfile
 import time
 
-CLIS = ('claude', 'codex', 'agy', 'hermes')
+CLIS = ('claude', 'codex', 'agy', 'hermes', 'opencode')
 CODEX_APPS = tuple(root + '/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
                    for root in ('/Applications', os.path.expanduser('~/Applications')))
 AGY_LIMIT = 65536
@@ -35,6 +35,14 @@ QUICK, SHORT, LONG = 300, 60, 1800
 AGY_NOTE = ('\n\nDo not run shell commands; they are refused here and end the answer early. Use file tools only. '
             'If a command is needed, name it in your answer.\n')
 HERMES_NOTE = '\n\nThis is a read-only review. Do not create, edit, or delete any file.\n'
+# OpenCode agents defined for each call. A project's opencode.json can loosen the built-in plan agent, not these.
+GIT_READ = ('git diff', 'git diff *', 'git log', 'git log *', 'git show', 'git show *', 'git status', 'git status *')
+OPENCODE_AGENTS = {
+    'clp-review': {'mode': 'primary', 'description': 'cross-llm-pipeline read-only review', 'permission': dict(
+        {'*': 'deny', 'external_directory': 'deny'}, **dict.fromkeys(('read', 'grep', 'glob', 'list'), 'allow'),
+        shell=dict({'*': 'deny'}, **dict.fromkeys(GIT_READ, 'allow')))},
+    'clp-implement': {'mode': 'primary', 'description': 'cross-llm-pipeline implementation',
+                      'permission': dict.fromkeys(('external_directory', 'subagent', 'question'), 'deny')}}
 SECRET = re.compile(r'sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
                     r'|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}')
 EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
@@ -164,6 +172,19 @@ def hermes_fallback(path, profile):
     return re.findall(r'(?m)^\s+\d+\.\s+(.+?)\s*$', said) or ([] if 'No fallback providers' in said else ['unknown'])
 
 
+def opencode_models():
+    """{model: (reasoning levels, description)} from OpenCode's model cache, {} if unreadable.
+    OpenCode ignores an unknown reasoning level silently, so calls check it here."""
+    try:
+        with open(os.path.expanduser('~/.cache/opencode/models.json'), encoding='utf-8') as f:
+            data = json.load(f)
+        return {p + '/' + m: ([v for o in info.get('reasoning_options') or [] if o.get('type') == 'effort' for v in o['values']],
+                              str(info.get('description') or ''))
+                for p, about in data.items() for m, info in about['models'].items()}
+    except (OSError,) + BAD_JSON:
+        return {}
+
+
 def check(cli, profile):
     """Print readiness as JSON without calling a model. Account details are left out."""
     info = {'cli': cli, 'installed': False}
@@ -200,6 +221,22 @@ def check(cli, profile):
         login(['login', '--status'], 'signed in as', 'not (signed|logged) in')
         info['models'] = [dict(zip(('id', 'about'), line.split('\t', 1)))
                           for line in query([path, 'models'])[1].splitlines() if re.match(r'[\w.-]+\t', line)]
+    elif cli == 'opencode':
+        said = query([path, 'auth', 'list', '--standalone'])
+        info['login'] = 'ok' if re.search(r'(?m)\bstored\s*$', said[1]) else 'required' if said[0] else 'unknown'
+        # Show OpenCode's own picks: the Go plan's models if its key is stored, otherwise Zen's (free without a key).
+        go = bool(re.search(r'(?mi)^\W*OpenCode Go\b.*\bstored\s*$', said[1]))
+        info['opencode_go'] = 'key stored' if go else 'no key'
+        known, shown, info['more'] = opencode_models(), 'opencode-go/' if go else 'opencode/', {}
+        for m in query([path, 'models', '--standalone'])[1].split():
+            if '/' not in m:
+                continue
+            if not m.startswith(shown):
+                info['more'][m.split('/')[0]] = info['more'].get(m.split('/')[0], 0) + 1
+                continue
+            levels, about = known.get(m, ([], ''))
+            info['models'].append(dict({'id': m, 'about': about}, **({'reasoning': levels} if levels else {})))
+        info['fallback'] = []
     else:
         model = re.search(r'^Model:\s+(\S+) \((.+)\)\s*$', query([path, 'profile', 'show', profile])[1], re.M)
         if model:
@@ -373,6 +410,10 @@ def command(a, path, prompt, access):
         # Hermes has no read-only mode. Its file tools also write, but this leaves out the shell and MCP. Do not use
         # HERMES_WRITE_SAFE_ROOT: tools run in the profile's shared gateway, which keeps the value it started with.
         cmd += ['-t', 'file'] if review else []
+    elif a.cli == 'opencode':
+        # --standalone: a private server, so the permissions and CROSS_LLM_PIPELINE_DEPTH reach the tools.
+        cmd = [path, 'run', '--standalone', '--archived', '--agent', 'clp-review' if review else 'clp-implement',
+               '--model', a.model + ('#' + a.reasoning if a.reasoning else '')]
     else:
         if a.cli == 'claude':
             cmd = [path, '--permission-mode', 'plan' if review else 'acceptEdits']
@@ -441,6 +482,10 @@ def call(a):
         raise Stop('--model, --prompt-file and --out are required')
     if a.retry_capacity < 1 or (a.retry_capacity > 1 and a.cli != 'codex'):
         raise Stop('--retry-capacity is the most calls to make, 1 or more, and works with Codex only')
+    if a.cli == 'opencode' and a.reasoning:
+        levels = opencode_models().get(a.model, (None,))[0]
+        if levels is not None and a.reasoning not in levels:
+            raise Stop('%s takes --reasoning %s' % (a.model, ' or '.join(levels) if levels else 'nothing'))
     prompt = read_prompt(a.prompt_file, a.cli, review)
     out = output_path(a.out, a.prompt_file, dirs)
     others = hermes_fallback(find_cli('hermes')[0], a.profile) if a.cli == 'hermes' else []
@@ -495,6 +540,14 @@ def call(a):
 
     env = dict(os.environ, CROSS_LLM_PIPELINE_DEPTH='1', GIT_OPTIONAL_LOCKS='0')
     env.pop('HERMES_KANBAN_TASK', None)  # it would add tools to a reviewer
+    if a.cli == 'opencode':
+        try:
+            given = json.loads(env.get('OPENCODE_CONFIG_CONTENT') or '{}')
+        except ValueError:
+            given = {}
+        given = given if isinstance(given, dict) else {}
+        given['agent'] = dict(given.get('agent') or {}, **OPENCODE_AGENTS)
+        env['OPENCODE_CONFIG_CONTENT'] = json.dumps(given)
     try:
         reason, answer, error, meta['calls'] = call_model(a, cmd, stdin, unchanged, env=env, cwd=None if review else root)
     except OSError as exc:

@@ -45,9 +45,9 @@ For one-line edits and quick questions, it is faster without this skill.
 
 ## Supported tools
 
-Claude Code, Codex, Antigravity CLI (Gemini), Hermes Agent
+Claude Code, Codex, Antigravity CLI (Gemini), Hermes Agent, OpenCode
 
-Start the conversation in one of them and call the others from there. The tools you call need their CLI installed and logged in. Starting from Antigravity CLI requires version 1.5.16 or later.
+Start the conversation in one of them and call the others from there. OpenCode can be called from the others; starting a conversation in OpenCode has not been tested. The tools you call need their CLI installed and logged in. Starting from Antigravity CLI requires version 1.5.16 or later.
 
 ## Getting started
 

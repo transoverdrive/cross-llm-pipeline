@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ask another AI to implement in this git repository. See references/cli.md.
-#   run-implementer.sh --cli <claude|codex|agy|hermes> --model <model> [--reasoning <level>]
+#   run-implementer.sh --cli <claude|codex|agy|hermes|opencode> --model <model> [--reasoning <level>]
 #                      [--profile <Hermes profile>] --prompt-file <file> --out <file> [--dry-run]
 #   Codex only:        [--network] [--probe-tcp <host:port>]... [--writable-path <folder>]... [--git-write]
 #   run-implementer.sh --cli codex --check [access options]    test the access without calling a model

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ask another AI for a read-only review. See references/cli.md.
-#   run-reviewer.sh --cli <claude|codex|agy|hermes> --model <model> [--reasoning <level>]
+#   run-reviewer.sh --cli <claude|codex|agy|hermes|opencode> --model <model> [--reasoning <level>]
 #                   [--profile <Hermes profile>] --prompt-file <file> --out <file> [--allow-no-git] [--dry-run]
 #   run-reviewer.sh --snapshot    print the git state, to compare before and after a subagent review
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"

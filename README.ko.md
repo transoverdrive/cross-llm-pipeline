@@ -45,9 +45,9 @@ AI가 자기가 쓴 계획과 코드를 다시 보면 같은 가정을 반복해
 
 ## 지원 도구
 
-Claude Code, Codex, Antigravity CLI(Gemini), Hermes Agent
+Claude Code, Codex, Antigravity CLI(Gemini), Hermes Agent, OpenCode
 
-이 중 하나에서 대화를 시작하고 나머지를 불러 씁니다. 불러 쓸 도구는 CLI가 설치되어 있고 로그인되어 있어야 합니다. Antigravity CLI에서 대화를 시작하려면 1.5.16 이상이 필요합니다.
+이 중 하나에서 대화를 시작하고 나머지를 불러 씁니다. OpenCode는 다른 도구에서 불러 쓸 수 있고, OpenCode에서 대화를 시작하는 것은 아직 시험하지 않았습니다. 불러 쓸 도구는 CLI가 설치되어 있고 로그인되어 있어야 합니다. Antigravity CLI에서 대화를 시작하려면 1.5.16 이상이 필요합니다.
 
 ## 시작하기
 

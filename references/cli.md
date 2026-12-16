@@ -1,6 +1,6 @@
 # Calling another LLM
 
-Run the commands from the project root. `<skill>` is the folder this skill is installed in, and `<CLI>` is `claude`, `codex`, `agy` (Antigravity), or `hermes`. Python 3.9 or later is required.
+Run the commands from the project root. `<skill>` is the folder this skill is installed in, and `<CLI>` is `claude`, `codex`, `agy` (Antigravity), `hermes`, or `opencode`. Python 3.9 or later is required.
 
 ## Which way to call
 
@@ -23,6 +23,7 @@ It shows the executable and version to be used, login (`ok`, `required`, or `unk
 - **Codex:** the newer of the terminal's Codex and the one inside the ChatGPT app is used, for listing models, checking access, and calls alike. The terminal's `codex` is not changed.
 - **Antigravity:** there is no command that only checks for updates. `agy update` updates right away, so do not use it as a check.
 - **Hermes:** choose a profile with `hermes profile list`; without one, `default` is used. The script reads the provider from the profile. `fallback` lists the models Hermes switches to by itself when the chosen one fails. `hermes model` changes the default model, so do not run it.
+- **OpenCode:** the list shows OpenCode's own picks with descriptions: the OpenCode Go plan's models if its key is stored (`opencode_go`), otherwise Zen's free models. `more` counts the rest by provider; use one only if the user names it. Models are `provider/model`, such as `opencode-go/deepseek-v4.1-flash`, and reasoning levels come from OpenCode's model cache. **If the user wants Go and `opencode_go` is `no key`, ask them to log in first with `opencode auth login` and choose OpenCode Go, then check again.** A stored key does not prove the plan is active; the test call shows that. `login` is `ok` if any provider has stored credentials. Updates show as `unknown`; `opencode upgrade` updates right away, so do not use it as a check.
 
 ## Asking for a review
 
@@ -31,7 +32,7 @@ It shows the executable and version to be used, login (`ok`, `required`, or `unk
   [--profile <Hermes profile>] --prompt-file <prompt> --out <result file>
 ```
 
-Leave out `--reasoning` if the model name already contains the level.
+Leave out `--reasoning` if the model name already contains the level. OpenCode ignores a level its model does not have, so the script refuses one that the model cache does not list for that model.
 
 Keep the prompt and result files in a temporary folder outside the repository. Each CLI also reads the project's instruction files, such as `AGENTS.md`, by itself, so count them as sent. If another session edits the same repository during a review, that counts as a change too. The script adds each CLI's read-only options and compares the git state before and after. Outside a git repository, say that changes cannot be detected, and use `--allow-no-git` only if the user agrees.
 
@@ -40,6 +41,7 @@ Keep the prompt and result files in a temporary folder outside the repository. E
 | Claude, Codex | They read the files at the paths in the prompt. |
 | Antigravity | A refused shell command can end the answer empty, so the script adds "do not run shell commands, use file tools only" to the prompt, for implementation too. It cannot run `git diff` either, so **put the diff in the prompt for a code review.** Prompts are limited to 64 KB, including that sentence, for both review and implementation. |
 | Hermes | It reads the files at the paths in the prompt. It has no read-only option, and its file tools can also write, so the script adds "do not change any file" to the prompt and relies on the change check. The shell and MCP are off, so **put the diff in the prompt for a code review.** For a profile with `fallback` models, the script refuses the call. Name those models in the start approval, and add `--allow-fallback` only if the user agrees. This applies to implementation too. |
+| OpenCode | The script defines its own review agent for each call. It can read files and run only `git diff`, `git log`, `git show`, and `git status`. Writing, other commands, MCP, the web, subagents, and files outside the working folder are blocked, even if the project's `opencode.json` opens them. It reads the files at the paths in the prompt and can run `git diff` itself. Each call starts its own server and is saved as an archived OpenCode session. |
 
 If a prompt is too large, do not cut it; ask whether to split the scope. More calls need approval again.
 
@@ -65,6 +67,7 @@ It runs only in a git repository. By default Codex can write only to the working
 | Git data | `--git-write` | Commit history, git settings, and hooks. |
 
 - Access options and `--check` work with Codex only. Other CLIs can implement, but nothing guarantees that they stay off the network or inside the folder. Say so in the start approval.
+- OpenCode's implementer cannot use file tools outside the working folder, subagents, or questions to the user. Its shell, MCP, and the web stay open.
 - The limits cover the commands Codex runs. They do not cover MCP servers set up in Codex.
 - Never use options that open everything, such as `danger-full-access` or `--dangerously-skip-permissions`.
 - Put the path of the confirmed plan, what may be edited, the acceptance criteria, and the access opened in the prompt, along with this sentence:
