@@ -328,6 +328,63 @@ def work_state(root):
     return state
 
 
+# Reviews by these CLIs cannot write files, so with --target a change outside the target came from someone else.
+WRITE_BLOCKED = ('codex', 'opencode')
+
+
+def target_paths(values, root):
+    """Repository-relative pathspecs for --target. Each must name something git sees: tracked, untracked and not
+    ignored, or in HEAD (so a deleted file can be a target). A link inside the repository is watched as itself, and so
+    is what it points to, if that is inside the repository too."""
+    head = git(root, 'rev-parse', '--verify', '-q', 'HEAD', optional=True).strip()
+
+    def rel_of(path):
+        rel = os.path.relpath(path, root)
+        return None if rel == '..' or rel.startswith('..' + os.sep) else rel
+
+    out = []
+    for value in values:
+        if not value or '..' in Path(value).parts:
+            raise Stop('--target must be a file or folder inside this repository, without "..": ' + value)
+        path = Path(os.path.abspath(value))
+        rel = '.' if os.path.lexists(path) and os.path.samefile(path, root) else \
+            rel_of(Path(os.path.realpath(path.parent)) / path.name)
+        if rel is None:
+            raise Stop('--target must be a file or folder inside this repository: ' + value)
+        found = [rel]
+        part = Path(os.path.abspath(value)).parent  # links on the way: retargeting one changes what is under review
+        while part != part.parent and part.is_relative_to(path.anchor) and not (part.exists() and os.path.samefile(part, root)):
+            if part.is_symlink():
+                found.append(rel_of(Path(os.path.realpath(part.parent)) / part.name))
+            part = part.parent
+        if os.path.islink(root / rel):
+            found.append(rel_of(Path(os.path.realpath(root / rel))))
+        for item in filter(None, found):
+            spec = ':(top,literal)' + ('' if item == '.' else item)
+            if item == rel and not (git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', spec)
+                                    or head and git(root, 'ls-tree', '-r', '-z', '--name-only', head, '--', spec)):
+                raise Stop('--target matches nothing git sees (ignored, inside a submodule, or a different letter case?): '
+                           + value)
+            out.append(spec)
+    return list(dict.fromkeys(out))
+
+
+def target_state(root, targets):
+    """The files under --target in the working tree, the index and HEAD, and submodules among them in full."""
+    head = git(root, 'rev-parse', '--verify', '-q', 'HEAD', optional=True).strip()
+    index = git(root, 'ls-files', '-z', '-s', '--', *targets)
+    state = {'HEAD': fingerprint(git(root, 'ls-tree', '-r', '-z', head, '--', *targets) if head else ''),
+             'index': fingerprint(index),
+             'status': git(root, 'status', '--porcelain=v1', '-uall', '--ignore-submodules=none', '--', *targets).splitlines()}
+    for name in filter(None, git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *targets).split('\0')):
+        state['file ' + name] = digest(root / name)
+    for entry in filter(None, index.split('\0')):  # a submodule's own files: its status line alone says only "changed"
+        mode, name = entry.split(' ', 1)[0], entry.split('\t', 1)[1]
+        if mode == '160000' and (root / name / '.git').exists():
+            state['submodule ' + name] = work_state(root / name)
+    return state
+
+
 def changes(before, after):
     lines = [json.dumps(x, ensure_ascii=False, indent=1, sort_keys=True).splitlines() for x in (before, after)]
     return '\n'.join(difflib.unified_diff(*lines, 'before', 'after', lineterm='', n=0))
@@ -489,6 +546,10 @@ def call(a):
         if not in_git and not a.allow_no_git:
             raise Stop('Not a git repository, so changes cannot be detected. Use --allow-no-git only if the user agrees')
         access = [] if in_git else ['--skip-git-repo-check']
+        if a.target and a.cli not in WRITE_BLOCKED:
+            raise Stop('--target works only with %s, whose reviews cannot write files' % ' and '.join(WRITE_BLOCKED))
+        if a.target and not in_git:
+            raise Stop('--target needs a git repository')
     else:
         if a.cli != 'codex' and (a.network or a.git_write or a.writable_path or a.probe_tcp or a.check):
             raise Stop('Access options and --check work with Codex only')
@@ -520,6 +581,7 @@ def call(a):
             raise Stop('Cannot check the reasoning levels of %s in OpenCode\'s model cache; leave out --reasoning' % a.model)
         if a.reasoning not in levels:
             raise Stop('%s takes --reasoning %s' % (a.model, ' or '.join(levels) if levels else 'nothing'))
+    targets = target_paths(a.target, root) if review and a.target else []
     prompt = read_prompt(a.prompt_file, a.cli, review)
     out = output_path(a.out, a.prompt_file, dirs)
     others = hermes_fallback(find_cli('hermes')[0], a.profile) if a.cli == 'hermes' else []
@@ -552,8 +614,8 @@ def call(a):
         if not os.path.samestat(os.stat(out.parent), os.fstat(folder)):
             raise OSError('the output folder was replaced during the call')
 
-    def watch():
-        return work_state(root) if review and in_git else {}  # only a reviewer must leave the files alone
+    def watch():  # only a reviewer must leave the files alone
+        return {} if not (review and in_git) else target_state(root, targets) if targets else work_state(root)
 
     try:
         path, meta['version'] = find_cli(a.cli)
@@ -562,6 +624,7 @@ def call(a):
             preflight(path, root, dirs, access, roots, a)
         save(None, 'Status: running')  # so that an interrupted run cannot leave an old answer behind
         before = watch()
+        whole = work_state(root) if targets else None
     except Stop as exc:
         save(exc.code, 'Status: unavailable, not started (%s)' % exc)
         raise
@@ -599,9 +662,12 @@ def call(a):
     except OSError as exc:
         reason, answer, error = 'could not read the answer: %s' % exc, b'', b''
     CANCEL.finishing = True
-    what = 'Files changed during a read-only review'
+    what = 'Files changed during a read-only review' + (' in --target' if targets else '')
+    outside = ''
     try:
         diff = changes(before, watch())
+        if whole is not None and not diff:
+            outside = changes(whole, work_state(root))
     except (Stop, OSError) as exc:
         what, diff = 'Could not check for changes afterwards', str(exc)
     reason = reason or CANCEL.reason or ('' if answer.strip() else 'empty answer')
@@ -618,6 +684,10 @@ def call(a):
         code = 3
         body = 'Status: stopped. %s. Do not revert; show the user.\n\n```diff\n%s\n```\n\n%s' % (what, diff[:8000], body)
         print(diff, file=sys.stderr)
+    elif outside:
+        note = 'Files outside --target changed during the review. The reviewer cannot write, so someone else changed them'
+        body = 'Note: %s.\n\n```diff\n%s\n```\n\n%s' % (note, outside[:8000], body)
+        print('Note: %s:\n%s' % (note, outside), file=sys.stderr)
     try:
         save(code, body)
     except OSError as exc:
@@ -649,6 +719,8 @@ def main(argv=None):
         s.add_argument('--dry-run', action='store_true', help='print the command only')
         if role == 'review':
             s.add_argument('--allow-no-git', action='store_true')
+            s.add_argument('--target', action='append', default=[], metavar='PATH',
+                           help='Codex, OpenCode: stop only if these files change; note other changes')
         else:
             for name in ('network', 'git-write', 'check'):
                 s.add_argument('--' + name, action='store_true')

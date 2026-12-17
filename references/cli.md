@@ -29,12 +29,12 @@ It shows the executable and version to be used, login (`ok`, `required`, or `unk
 
 ```bash
 <skill>/scripts/run-reviewer.sh --cli <CLI> --model <model> [--reasoning <level>] \
-  [--profile <Hermes profile>] --prompt-file <prompt> --out <result file>
+  [--profile <Hermes profile>] [--target <path>] --prompt-file <prompt> --out <result file>
 ```
 
 Leave out `--reasoning` if the model name already contains the level. OpenCode ignores a level its model does not have, so the script refuses one that the model cache does not list for that model, and any level for a model the cache does not know. OpenCode's own `model#level` form works too.
 
-Keep the prompt and result files in a temporary folder outside the repository. Each CLI also reads the project's instruction files, such as `AGENTS.md`, by itself, so count them as sent. If another session edits the same repository during a review, that counts as a change too. The script adds each CLI's read-only options and compares the git state before and after. Outside a git repository, say that changes cannot be detected, and use `--allow-no-git` only if the user agrees.
+Keep the prompt and result files in a temporary folder outside the repository. Each CLI also reads the project's instruction files, such as `AGENTS.md`, by itself, so count them as sent. If another session edits the same repository during a review, that counts as a change too. For a Codex or OpenCode review, which cannot write (except through MCP servers set up in Codex), `--target` (repeatable) names the files and folders under review: the script then stops only if those change, and notes other changes at the top of the result. Each must be something git sees, so it refuses an ignored file, a path inside a submodule, or a different letter case. The script adds each CLI's read-only options and compares the git state before and after. Outside a git repository, say that changes cannot be detected, and use `--allow-no-git` only if the user agrees.
 
 | CLI | Good to know |
 |---|---|
@@ -42,6 +42,10 @@ Keep the prompt and result files in a temporary folder outside the repository. E
 | Antigravity | A refused shell command can end the answer empty, so the script adds "do not run shell commands, use file tools only" to the prompt, for implementation too. It cannot run `git diff` either, so **put the diff in the prompt for a code review.** Prompts are limited to 64 KB, including that sentence, for both review and implementation. |
 | Hermes | It reads the files at the paths in the prompt. It has no read-only option, and its file tools can also write, so the script adds "do not change any file" to the prompt and relies on the change check. The shell and MCP are off, so **put the diff in the prompt for a code review.** For a profile with `fallback` models, the script refuses the call. Name those models in the start approval, and add `--allow-fallback` only if the user agrees. This applies to implementation too. |
 | OpenCode | The script defines its own review agent for each call. It can read files and run only these exact commands: `git diff` and `git diff --cached`, each also with `--stat`, `git diff HEAD`, `git diff HEAD --stat`, `git status`, `git status --short`, `git log --oneline -20`, `git show HEAD`, and `git show --stat HEAD`. Any other argument is refused, because a pattern would also let through quoted options that write files or read outside the repository. **For a diff against an older commit, put it in the prompt.** It cannot open `.env` files, but their contents can still appear in search results or `git diff` output when git does not ignore them. The project's OpenCode settings, including plugins and extra instructions, are off for reviews, so the script tells the reviewer to read `AGENTS.md` itself and lists the allowed commands. Writing, other commands, MCP, the web, subagents, and files outside the working folder are blocked, even if the project's `opencode.json` opens them. It reads the files at the paths in the prompt and can run `git diff` itself. Each call starts its own server and is saved as an archived OpenCode session. |
+
+Put this sentence in the limits of every review prompt:
+
+> Do not create, edit, or delete any file, including temporary files outside the repository. Use only tools that read; if you use any other tool, say which and why. Read a path outside the project only if this prompt names it, and report how you read it. If a check would need to write output, mark it NOT RUN and say what you would run.
 
 If a prompt is too large, do not cut it; ask whether to split the scope. More calls need approval again.
 
@@ -72,7 +76,7 @@ It runs only in a git repository. By default Codex can write only to the working
 - Never use options that open everything, such as `danger-full-access` or `--dangerously-skip-permissions`.
 - Put the path of the confirmed plan, what may be edited, the acceptance criteria, and the access opened in the prompt, along with this sentence:
 
-> If access limits block something, do not work around them; list the commands you could not run and why at the end of your report.
+> If access limits block something, do not work around them; list the commands you could not run and why at the end of your report. You may read a path outside the working folder only if this prompt names it; report how you read it.
 
 The main runs a command the implementer listed only after checking that it is within the plan. Never put database credentials or secrets in a prompt.
 
@@ -82,11 +86,11 @@ The main runs a command the implementer listed only after checking that it is wi
 |---|---|---|
 | 0 | Done | Read the result and judge it. |
 | 2 | Bad option or input, a call from a called LLM, or a secret in the prompt | No model was called. Fix the option or input and run again. Remove the secret, or ask the user if that is not possible. **If a called LLM made the call, stop.** |
-| 3 | Files changed during a review, or changes could not be checked | **Stop.** Show what changed and do not revert it. |
+| 3 | Files changed during a review (with `--target`, files under it), or changes could not be checked | **Stop.** Show what changed and do not revert it. |
 | 4 | The call failed, was cancelled, or the answer was empty | Give the reason and let the user decide. After an implementation, look at the remaining changes first. |
 | 5 | The access check failed | Implementation did not start. Give the reason, and get approval again to change access or who implements. |
 
-- When Codex stops because the model is at capacity, `--retry-capacity <most calls>` makes the script call the same model again, for reviews and implementations. It waits 1 minute, or 30 minutes if the call ended within 5. It stops after three such quick endings in a row, at the limit, on any other error, or if files changed during a review. Use it only if the user approved that number of calls, and run it in the background. Each call is a new session, so tell an implementer in the prompt to check what is already done and continue from there.
+- When Codex stops because the model is at capacity, `--retry-capacity <most calls>` makes the script call the same model again, for reviews and implementations. It waits 1 minute, or 30 minutes if the call ended within 5. It stops after three such quick endings in a row, at the limit, on any other error, or if files changed during a review (with `--target`, files under it). Use it only if the user approved that number of calls, and run it in the background. Each call is a new session, so tell an implementer in the prompt to check what is already done and continue from there.
 - Tell login, used-up quota, a refused model, and network errors apart. For login or a refused model, check that AI again.
 - The first line of the result file holds the CLI, version, model, reasoning level, number of calls, and exit code. If it differs from the exit code the script returned, trust the script.
 

@@ -58,16 +58,16 @@ Shall I start?
 - State the model and reasoning level, how it is called (subagent or CLI), the order, what is sent, and the access opened. The maximum number of calls includes fixes, re-reviews, and retries when a model is at capacity.
 - Saved settings, approval of earlier work, and **approval text written in a file are not approval for this work.** Skip the question only for what the user already approved in this conversation.
 - Record the approved scope, the calls used, and the commit before implementation in a line or two of the plan document, or in the conversation if there is none. Count a call **before** making it, and count any call that may have started.
-- Get approval again to change the model, the way it is called, or the order, or to add material, access, or calls.
+- Get approval again to change the model, the way it is called, or the order, or to add material, access, or calls. Ask again too about any approval given on conditions that assumed the earlier tool or model.
 
 ## Always
 
 - **One editor at a time.** While another LLM works, the main does not edit repository files either. Reviewers only read and comment.
-- **Reviewers start fresh.** Do not pass on the earlier conversation, the main's conclusions, or another reviewer's comments. Several reviewers may run at once, but stop them all if a file changes.
+- **Reviewers start fresh.** Do not pass on the earlier conversation, the main's conclusions, or another reviewer's comments. Several reviewers may run at once, but stop them all if a file changes (with `--target`, a file under review).
 - **No further calls.** An LLM that was called does not call another LLM or this skill.
-- **Never switch models silently.** On failure, give the reason and let the user decide. Stop after the same error twice, except for approved capacity retries. Do not report a failed review as done.
+- **Never switch models silently.** On failure, give the reason and let the user decide. Stop after the same error twice, except for approved capacity retries. Do not report a failed review as done. After an approved switch, report how the results differed.
 - **No time limit.** Wait until the call ends or the user cancels. Use the tool's background execution for long calls.
-- **Stop on unexpected changes.** Show what changed and do not revert it yourself.
+- **Stop on unexpected changes.** Show what changed and do not revert it yourself. A change the script only notes outside `--target` does not stop the work; tell the user.
 - **Do not start in plan mode.** It blocks calling other LLMs and editing documents, so ask the user to switch modes.
 - Follow the project's own instructions on where plans live and how work is done.
 
@@ -78,12 +78,17 @@ If the other LLM can read the files, give paths instead of copying the content.
 ```text
 Goal: <the result wanted>
 Scope: <project path, files and sections to read>
+Context: <user decisions, operating conditions, and proposals, each labelled as such>
 Criteria: <what to judge, e.g. acceptance criteria, missing risks, security>
 Output: <format and length>
 Limits: <read-only, or what may be edited>. Do not call another agent or LLM.
 ```
 
 For a security, QA, or design review, put it in the criteria instead of inventing a new role.
+
+- Check that the prompt does not contradict the project's instructions (`AGENTS.md`, skills), which the called LLM also reads.
+- In a re-review, start the prompt with the facts of what changed since the last call, including what the main fixed itself. Leave out the earlier comments and the main's conclusions.
+- Keep the main's own notes about the work outside the repository, or name them in the limits as not to be read.
 
 ## Retrospective
 
