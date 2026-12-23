@@ -29,7 +29,7 @@ It shows the executable and version to be used, login (`ok`, `required`, or `unk
 
 ```bash
 <skill>/scripts/run-reviewer.sh --cli <CLI> --model <model> [--reasoning <level>] \
-  [--profile <Hermes profile>] [--target <path>] --prompt-file <prompt> --out <result file>
+  [--profile <Hermes profile>] [--target <path>] [--read-path <path>] --prompt-file <prompt> --out <result file>
 ```
 
 Leave out `--reasoning` if the model name already contains the level. OpenCode ignores a level its model does not have, so the script refuses one that the model cache does not list for that model, and any level for a model the cache does not know. OpenCode's own `model#level` form works too.
@@ -39,7 +39,7 @@ Keep the prompt and result files in a temporary folder outside the repository. E
 | CLI | Good to know |
 |---|---|
 | Claude, Codex | They read the files at the paths in the prompt. |
-| Antigravity | A refused shell command can end the answer empty, so the script adds "do not run shell commands, use file tools only" to the prompt, for implementation too. It cannot run `git diff` either, so **put the diff in the prompt for a code review.** Prompts are limited to 64 KB, including that sentence, for both review and implementation. |
+| Antigravity | A refused shell command can end the answer empty, so the script adds "do not run shell commands, use file tools only" to the prompt, for implementation too. It cannot run `git diff` either, so **put the diff in the prompt for a code review.** Prompts are limited to 64 KB, including that sentence, for both review and implementation. **Reading a file outside the working folder is refused:** run without a screen, it cannot ask for permission, so it refuses and the answer ends empty. So the script passes, for each call, a setting that allows reading the repository root only, and the allow list in Antigravity's global settings is not used. Open a path outside the repository that the prompt names with `--read-path <path>` (repeatable; a folder covers everything inside it), and list it under access in the start approval. This applies to review and implementation alike. Do not edit the global settings or use `--dangerously-skip-permissions` to get around it. `--target` is not accepted. |
 | Hermes | It reads the files at the paths in the prompt. It has no read-only option, and its file tools can also write, so the script adds "do not change any file" to the prompt and relies on the change check. The shell and MCP are off, so **put the diff in the prompt for a code review.** For a profile with `fallback` models, the script refuses the call. Name those models in the start approval, and add `--allow-fallback` only if the user agrees. This applies to implementation too. |
 | OpenCode | The script defines its own review agent for each call. It can read files and run only these exact commands: `git diff` and `git diff --cached`, each also with `--stat`, `git diff HEAD`, `git diff HEAD --stat`, `git status`, `git status --short`, `git log --oneline -20`, `git show HEAD`, and `git show --stat HEAD`. Any other argument is refused, because a pattern would also let through quoted options that write files or read outside the repository. **For a diff against an older commit, put it in the prompt.** It cannot open `.env` files, but their contents can still appear in search results or `git diff` output when git does not ignore them. The project's OpenCode settings, including plugins and extra instructions, are off for reviews, so the script tells the reviewer to read `AGENTS.md` itself and lists the allowed commands. Writing, other commands, MCP, the web, subagents, and files outside the working folder are blocked, even if the project's `opencode.json` opens them. It reads the files at the paths in the prompt and can run `git diff` itself. Each call starts its own server and is saved as an archived OpenCode session. |
 
@@ -55,7 +55,7 @@ If a prompt is too large, do not cut it; ask whether to split the scope. More ca
 
 ```bash
 <skill>/scripts/run-implementer.sh --cli <CLI> --model <model> [--reasoning <level>] \
-  [--profile <Hermes profile>] --prompt-file <prompt> --out <report file>
+  [--profile <Hermes profile>] [--read-path <path>] --prompt-file <prompt> --out <report file>
 
 # Check access only (no model is called)
 <skill>/scripts/run-implementer.sh --cli codex --check [access options]
@@ -91,6 +91,7 @@ The main runs a command the implementer listed only after checking that it is wi
 | 5 | The access check failed | Implementation did not start. Give the reason, and get approval again to change access or who implements. |
 
 - When Codex stops because the model is at capacity, `--retry-capacity <most calls>` makes the script call the same model again, for reviews and implementations. It waits 1 minute, or 30 minutes if the call ended within 5. It stops after three such quick endings in a row, at the limit, on any other error, or if files changed during a review (with `--target`, files under it). Use it only if the user approved that number of calls, and run it in the background. Each call is a new session, so tell an implementer in the prompt to check what is already done and continue from there.
+- If Antigravity is refused a path it was not allowed to read, the script says "read permission refused" with exit code 4. If the path was needed, call again with `--read-path` after the user approves; otherwise take the path out of the prompt.
 - Tell login, used-up quota, a refused model, and network errors apart. For login or a refused model, check that AI again.
 - The first line of the result file holds the CLI, version, model, reasoning level, number of calls, and exit code. If it differs from the exit code the script returned, trust the script.
 

@@ -444,6 +444,34 @@ def preflight(codex, root, dirs, access, roots, a):
         raise Stop('Access check failed; the implementation was not started', 5)
 
 
+# ---- Antigravity read permission
+
+def read_rules(values, root):
+    """Folders and files Antigravity may read: the repository root and each --read-path, as real paths.
+    Run without a screen, it cannot ask and refuses anything else outside the working folder."""
+    paths = [os.path.realpath(root)]
+    for value in values:
+        path = os.path.expanduser(value)
+        if not value or not os.path.exists(path):
+            raise Stop('--read-path must be an existing file or folder: ' + value)
+        paths.append(os.path.realpath(path))
+    bad = [p for p in paths if re.search(r'[()\n\r]', p)]
+    if bad:
+        raise Stop('Antigravity cannot allow a path with parentheses or a line break: ' + bad[0])
+    return list(dict.fromkeys(paths))
+
+
+def refused(cli, error):
+    """Antigravity ends with no answer when it refused a tool it could not ask about."""
+    tool = re.search(r'required the "([\w.-]+)" permission[^\n]*auto-denied', error.decode('utf-8', 'replace'))
+    if cli != 'agy' or not tool:
+        return ''
+    if tool.group(1) == 'read_file':
+        return ('read permission refused: Antigravity was not allowed to read a path outside the repository. '
+                'If the path is needed, add --read-path after the user approves')
+    return 'permission refused for %s: Antigravity cannot ask for it without a screen' % tool.group(1)
+
+
 # ---- One model call
 
 def read_prompt(path, cli, review):
@@ -502,6 +530,8 @@ def command(a, path, prompt, access):
             cmd = [path, '--permission-mode', 'plan' if review else 'acceptEdits']
         else:
             cmd = [path, '--mode', *(['plan', '--sandbox'] if review else ['accept-edits']), '--print-timeout', '0']
+        if a.cli == 'agy':  # replaces, not extends, the allow list in agy's global settings (measured with agy 1.6.1)
+            cmd += ['--settings', json.dumps({'permissions': {'allow': ['read_file(%s)' % p for p in a.read_rules]}}, ensure_ascii=False)]
         cmd += model + (['--effort', a.reasoning] if a.reasoning else []) + ['-p']
         if a.cli == 'agy':
             return cmd + [prompt], b''
@@ -539,6 +569,8 @@ def call(a):
     review = a.role == 'review'
     if os.environ.get('CROSS_LLM_PIPELINE_DEPTH'):
         raise Stop('A called agent must not call another one')
+    if a.read_path and a.cli != 'agy':
+        raise Stop('--read-path works with Antigravity only')
     in_git = query(['git', 'rev-parse', '--is-inside-work-tree'])[0]
     root, dirs = (git_path('.', '--show-toplevel'), git_dirs('.')) if in_git else (Path.cwd(), [])
     access, roots = [], []
@@ -581,6 +613,7 @@ def call(a):
             raise Stop('Cannot check the reasoning levels of %s in OpenCode\'s model cache; leave out --reasoning' % a.model)
         if a.reasoning not in levels:
             raise Stop('%s takes --reasoning %s' % (a.model, ' or '.join(levels) if levels else 'nothing'))
+    a.read_rules = read_rules(a.read_path, root)
     targets = target_paths(a.target, root) if review and a.target else []
     prompt = read_prompt(a.prompt_file, a.cli, review)
     out = output_path(a.out, a.prompt_file, dirs)
@@ -670,7 +703,7 @@ def call(a):
             outside = changes(whole, work_state(root))
     except (Stop, OSError) as exc:
         what, diff = 'Could not check for changes afterwards', str(exc)
-    reason = reason or CANCEL.reason or ('' if answer.strip() else 'empty answer')
+    reason = reason or CANCEL.reason or ('' if answer.strip() else refused(a.cli, error) or 'empty answer')
     body, code = answer.decode('utf-8', 'replace'), 0
     if reason:
         parts = (('stderr', error.decode('utf-8', 'replace')), ('stdout', body))
@@ -717,6 +750,8 @@ def main(argv=None):
                        help='Codex: call again while the model is at capacity, up to this many calls in all')
         s.add_argument('--allow-fallback', action='store_true', help='Hermes: accept its own fallback models')
         s.add_argument('--dry-run', action='store_true', help='print the command only')
+        s.add_argument('--read-path', action='append', default=[], metavar='PATH',
+                       help='Antigravity: also allow reading this file or folder outside the repository')
         if role == 'review':
             s.add_argument('--allow-no-git', action='store_true')
             s.add_argument('--target', action='append', default=[], metavar='PATH',
