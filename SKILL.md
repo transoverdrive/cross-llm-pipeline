@@ -87,7 +87,8 @@ Limits: <read-only, or what may be edited>. Do not call another agent or LLM.
 For a security, QA, or design review, put it in the criteria instead of inventing a new role.
 
 - Check that the prompt does not contradict the project's instructions (`AGENTS.md`, skills), which the called LLM also reads.
-- In a re-review, start the prompt with the facts of what changed since the last call, including what the main fixed itself. Leave out the earlier comments and the main's conclusions.
+- If the project or the active skill sets a first line for agent kickoffs, put it on the first line, before Goal or the re-review facts. Name the whole folder that file depends on as readable, not only the folder it sits in, and list it in the start approval. If the CLI cannot read outside the working folder, put that file's content on top of the prompt instead of the line, with the parts of the files it points to that the task needs, and say so in the start approval. In a review, the prompt's criteria set the scope and purpose; the project's instructions and contracts that apply to that scope still count.
+- In a re-review, start the prompt, after any required first line, with the facts of what changed since the last call, including what the main fixed itself. Leave out the earlier comments and the main's conclusions.
 - Keep the main's own notes about the work outside the repository, or name them in the limits as not to be read.
 
 ## Retrospective
