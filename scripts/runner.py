@@ -436,7 +436,6 @@ def preflight(codex, root, dirs, access, roots, a):
     if not a.git_write:
         for d in dirs:
             report(write(d) is False, 'git data is closed: %s' % d)
-    print('  note    network: ' + ('open, including the internet' if a.network else 'closed'))
     for target in a.probe_tcp:
         report(sandbox('perl', '-MIO::Socket::INET', '-e',
                        'alarm 5; exit(IO::Socket::INET->new(PeerAddr=>$ARGV[0]) ? 0 : 1)', target)[0], 'connect: ' + target)
@@ -583,16 +582,14 @@ def call(a):
         if a.target and not in_git:
             raise Stop('--target needs a git repository')
     else:
-        if a.cli != 'codex' and (a.network or a.git_write or a.writable_path or a.probe_tcp or a.check):
+        if a.cli != 'codex' and (a.git_write or a.writable_path or a.probe_tcp or a.check):
             raise Stop('Access options and --check work with Codex only')
-        if a.probe_tcp and not a.network:
-            raise Stop('--probe-tcp needs --network')
         if not all(re.fullmatch(r'[\w.\[][\w.:\[\]-]*:\d+', x) and 0 < int(x.rsplit(':', 1)[1]) < 65536 for x in a.probe_tcp):
             raise Stop('--probe-tcp must look like host:port')
         if not in_git:
             raise Stop('Implementation needs a git repository')
         roots = writable(a.writable_path, root, dirs) + ([str(d) for d in dirs] if a.git_write else [])
-        access = ['-c', 'sandbox_workspace_write.network_access=' + ('true' if a.network else 'false'),
+        access = ['-c', 'sandbox_workspace_write.network_access=true',  # Codex closes it unless told otherwise
                   '-c', 'sandbox_workspace_write.writable_roots=' + json.dumps(roots, ensure_ascii=False)]
         if a.check:
             preflight(find_cli(a.cli)[0], root, dirs, access, roots, a)
@@ -629,7 +626,7 @@ def call(a):
     if others:
         meta['fallback'] = others  # the answer may come from one of these
     if a.cli == 'codex' and not review:
-        meta.update(network=a.network, git_write=a.git_write, writable=a.writable_path)
+        meta.update(git_write=a.git_write, writable=a.writable_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     folder = os.open(out.parent, os.O_RDONLY | os.O_DIRECTORY)  # held open in case the path is swapped during the call
 
@@ -757,7 +754,7 @@ def main(argv=None):
             s.add_argument('--target', action='append', default=[], metavar='PATH',
                            help='Codex, OpenCode: stop only if these files change; note other changes')
         else:
-            for name in ('network', 'git-write', 'check'):
+            for name in ('git-write', 'check'):
                 s.add_argument('--' + name, action='store_true')
             for name in ('writable-path', 'probe-tcp'):
                 s.add_argument('--' + name, action='append', default=[])

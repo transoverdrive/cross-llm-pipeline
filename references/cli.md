@@ -63,16 +63,15 @@ If a prompt is too large, do not cut it; ask whether to split the scope. More ca
 <skill>/scripts/run-implementer.sh --cli codex --check [access options]
 ```
 
-It runs only in a git repository. By default Codex can write only to the working folder and temporary folders. Add only the access that is needed.
+It runs only in a git repository. By default Codex can write only to the working folder and temporary folders. **During an implementation its network is open, including the internet;** say so in the start approval. Add only the access that is needed.
 
 | Setting | Option | What it opens |
 |---|---|---|
-| Network | `--network` | All network access, including the internet |
-| Connection test | `--probe-tcp <host:port>` | Nothing more. Checks that the address is reachable once `--network` is on. |
+| Connection test | `--probe-tcp <host:port>` | Nothing more. Checks that the address is reachable. |
 | Folder | `--writable-path <folder>` | That folder. `~/` is allowed. |
 | Git data | `--git-write` | Commit history, git settings, and hooks. |
 
-- Access options and `--check` work with Codex only. Other CLIs can implement, but nothing guarantees that they stay off the network or inside the folder. Say so in the start approval.
+- Access options and `--check` work with Codex only. Other CLIs can implement, but nothing guarantees that they stay inside the folder, and their network should be treated as open too. Say so in the start approval.
 - OpenCode's implementer cannot use file tools outside the working folder, subagents, or questions to the user. Its shell, MCP, and the web stay open.
 - The limits cover the commands Codex runs. They do not cover MCP servers set up in Codex.
 - Never use options that open everything, such as `danger-full-access` or `--dangerously-skip-permissions`.

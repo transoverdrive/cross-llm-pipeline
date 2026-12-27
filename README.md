@@ -164,7 +164,7 @@ You can also edit the `cross-llm-pipeline` section of the project's `AGENTS.md` 
 - Calling another AI uses your quota for that service. You see the maximum number of calls before it starts.
 - The contents of files needed for a review are sent to that AI service.
 - Reviewers are asked to read only, and file changes are checked, but **this is not full isolation.** Changes to files ignored by git or outside the repository are not detected.
-- Limiting an implementer's network, folder, and git access item by item works only with Codex, and does not cover MCP servers you have set up in it. Opening the network also opens the internet.
+- A Codex implementer's network is open during implementation, **including the internet**. Limiting an implementer's folder and git access item by item works only with Codex, and does not cover MCP servers you have set up in it.
 
 For details, see [process and rules](SKILL.md), [setup](references/setup.md), and [CLIs and access](references/cli.md).
 

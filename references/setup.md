@@ -46,15 +46,16 @@ First use the check command in [cli.md](cli.md) to see which AIs are installed a
 
 ### Only when handing off implementation
 
-If another LLM will edit repository files, ask once whether it needs the access below. Keep everything closed if there is no answer. If the main can do that part instead, suggest that first.
+If another LLM will edit repository files, say that the implementer's network is open, including the internet (for a CLI other than Codex, treat it as open), and ask once whether it needs the access below. Keep everything below closed if there is no answer. If the main can do that part instead, suggest that first.
 
 | Need | What to say |
 |---|---|
-| Connecting to a database or local server | Opening the network also opens the internet. Use development databases only. Get the address and port and check that they are reachable. |
 | Writing outside the working folder | Open only the narrowest folder needed. |
 | Git data | Commit history and git hooks could be changed too. |
 
-Limiting access item by item works **only with the Codex CLI.** Say that limits do not apply when another AI or a subagent implements, or to MCP servers set up in Codex. If access was opened, check it with `run-implementer.sh --check` before saving.
+Connecting to a database or local server needs no access setting, because the network is already open. Use development databases only. Get the address and port; for a Codex implementer, check with `--probe-tcp` that they are reachable.
+
+Limiting access item by item works **only with the Codex CLI.** Say that limits do not apply when another AI or a subagent implements, or to MCP servers set up in Codex. If any access option is used, check the access with `run-implementer.sh --check` before saving.
 
 ## Checking the AIs to be used
 
@@ -91,7 +92,7 @@ Use these settings only when the user asks for the pipeline or to consult anothe
 | Claude Code | Codex `<model>` high | Codex `<model>` high | New subagent |
 | Hermes(oracle) | Codex `<model>` high | Claude `<model>` high | Claude `<model>` high |
 
-- Access for Codex implementation from Claude Code: network, write `~/.cache/example`
+- Access for Codex implementation from Claude Code: write `~/.cache/example`
 ```
 
 This is an example of C. Write what question 1 settled as one sentence in the way of working, in the user's language. For A, write only "consult other LLMs only" and the partner, without the table. For D, rename the columns if needed.
